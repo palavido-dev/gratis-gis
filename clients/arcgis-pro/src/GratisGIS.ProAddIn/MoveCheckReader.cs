@@ -224,7 +224,7 @@ internal static class MoveCheckReader
         }
     }
 
-    private static FieldKind Kind(FieldType t) => t switch
+    internal static FieldKind Kind(FieldType t) => t switch
     {
         FieldType.String => FieldKind.Text,
         FieldType.SmallInteger => FieldKind.SmallInteger,

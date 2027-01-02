@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// UNVERIFIED against ArcGIS Pro: written from the Pro SDK reference without Pro to compile in. Nothing calls it until the move is switched on (MoveGate).
+using System.Globalization;
+using ArcGIS.Core.Data;
+using ArcGIS.Core.Geometry;
+using ArcGIS.Desktop.Core.Geoprocessing;
+using ArcGIS.Desktop.Framework.Threading.Tasks;
+using ArcGIS.Desktop.Mapping;
+using GratisGIS.Client.Move;
+
+namespace GratisGIS.ProAddIn;
+
+/// <summary>
+/// Reads a Pro layer for the move's export. It only reads the source: the count is the feature class's own count, the export is
+/// Pro's Export Features tool writing a new file geodatabase in the temporary folder, and the source is never opened for writing.
+/// The rules (order, room, counts that must agree) are in <see cref="SourceExport"/> and are tested without Pro.
+/// </summary>
+internal sealed class ProSourceExporter : ISourceExporter
+{
+    private readonly FeatureLayer _layer;
+    public ProSourceExporter(FeatureLayer layer) => _layer = layer;
+
+    /// <summary>The whole export for one layer: the estimate and free space come from the drive the export goes to (the temporary folder).</summary>
+    public static async Task<SourceExportResult> RunAsync(FeatureLayer layer, IProgress<(double Fraction, string Message)>? progress, CancellationToken ct)
+    {
+        if (await QueuedTask.Run(() => (int)layer.GetSelection().GetCount()).ConfigureAwait(false) > 0)
+            throw new SourceExportException($"\"{layer.Name}\" has features selected. The export takes every feature of the layer, so clear the selection first. Nothing was exported.");
+        var estimate = await QueuedTask.Run(() =>
+        {
+            using var fc = layer.GetFeatureClass();
+            using var def = fc.GetDefinition();
+            var shape = def.GetShapeType();
+            var facts = def.GetFields().Where(f => f.FieldType != FieldType.Geometry)
+                .Select(f => new FieldFacts(f.Name, MoveCheckReader.Kind(f.FieldType), f.Length, f.Precision, f.Scale)).ToList();
+            return (long?)ExportEstimate.Bytes(fc.GetCount(), facts, shape != GeometryType.Unknown, shape == GeometryType.Point);
+        }).ConfigureAwait(false);
+        var name = ClassNameFor(layer.Name);
+        return await SourceExport.RunAsync(new ProSourceExporter(layer), Path.GetTempPath(), name, estimate, FreeBytes, progress, ct).ConfigureAwait(false);
+    }
+
+    private static long? FreeBytes(string folder)
+    {
+        var root = Path.GetPathRoot(Path.GetFullPath(folder));
+        return string.IsNullOrEmpty(root) ? null : new DriveInfo(root).AvailableFreeSpace;
+    }
+
+    /// <summary>A name the geodatabase accepts: letters, digits and underscores, starting with a letter.</summary>
+    internal static string ClassNameFor(string layerName)
+    {
+        var s = new string(layerName.Select(c => c < 128 && (char.IsLetterOrDigit(c) || c == '_') ? c : '_').ToArray()).Trim('_');
+        if (s.Length == 0 || !char.IsLetter(s[0])) s = "L_" + s;
+        return s.Length > 60 ? s[..60] : s;
+    }
+
+    /// <summary>
+    /// A time, taken before anything is read. Pro's SDK gives no state id or edit date that holds for every source (an SDE layer may have no
+    /// edit tracking), so the point is the time on this computer in UTC. It says when the copy began; a catch-up that needs the source's own
+    /// marker is not built yet.
+    /// </summary>
+    public Task<string> ReadSourcePointAsync(CancellationToken ct) =>
+        Task.FromResult("utc:" + DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture));
+
+    public Task<long?> CountSourceAsync(CancellationToken ct) =>
+        QueuedTask.Run(() => { using var fc = _layer.GetFeatureClass(); return (long?)fc.GetCount(); });
+
+    public async Task ExportAsync(string gdbPath, string className, IProgress<(double Fraction, string Message)>? progress, CancellationToken ct)
+    {
+        var folder = Path.GetDirectoryName(gdbPath)!;
+        var gdbName = Path.GetFileName(gdbPath);
+        var make = await Geoprocessing.ExecuteToolAsync("management.CreateFileGDB", Geoprocessing.MakeValueArray(folder, gdbName), null, null, null, GPExecuteToolFlags.None).ConfigureAwait(false);
+        if (make.IsFailed) throw new SourceExportException("Pro could not make the export's geodatabase: " + Messages(make));
+        ct.ThrowIfCancellationRequested();
+
+        // WGS84 at full precision, done by Pro itself. The selection is empty (checked before), the definition query is refused by the Check.
+        var target = Path.Combine(gdbPath, className);
+        var env = Geoprocessing.MakeEnvironmentArray(outputCoordinateSystem: SpatialReferences.WGS84);
+        progress?.Report((0.1, "Pro is exporting the layer"));
+        var args = Geoprocessing.MakeValueArray(_layer, target);
+        var run = await Geoprocessing.ExecuteToolAsync("conversion.ExportFeatures", args, env, null, null, GPExecuteToolFlags.None).ConfigureAwait(false);
+        if (run.IsFailed) throw new SourceExportException("Pro could not export the layer: " + Messages(run));
+    }
+
+    public Task<long?> CountExportedAsync(string gdbPath, string className, CancellationToken ct) =>
+        QueuedTask.Run(() =>
+        {
+            using var gdb = new Geodatabase(new FileGeodatabaseConnectionPath(new Uri(gdbPath)));
+            using var t = gdb.OpenDataset<Table>(className);
+            return (long?)t.GetCount();
+        });
+
+    private static string Messages(IGPResult r) => string.Join(" ", r.Messages.Select(m => m.Text));
+}
