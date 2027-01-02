@@ -95,7 +95,8 @@ public sealed class CopyRunner
 
     /// <param name="beforeCopy">Runs first, before anything is read, sent or recorded. Throwing stops the move with nothing changed.</param>
     /// <param name="afterCopy">Runs after the rows are in and the counts agree, before the copy is recorded as done: the photos go here. It gets the run id and the copy job's id, which every file of the copy is tagged with.</param>
-    public async Task<CopyRunResult> RunAsync(CopyRunRequest req, IProgress<(double Fraction, string Message)>? progress = null,
+    /// <summary>Internal on purpose: the add-in starts a copy only through <see cref="MoveStart"/>, so the gate, the screen's rules and the size checks cannot be skipped. The compiler enforces it.</summary>
+    internal async Task<CopyRunResult> RunAsync(CopyRunRequest req, IProgress<(double Fraction, string Message)>? progress = null,
         Func<string, string, CancellationToken, Task>? afterCopy = null, CancellationToken ct = default,
         Func<CancellationToken, Task>? beforeCopy = null)
     {

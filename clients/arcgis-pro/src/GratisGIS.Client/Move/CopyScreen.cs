@@ -66,6 +66,7 @@ public static class CopyScreen
     public static ScreenMessage Explain(Exception ex) => ex switch
     {
         MoveNotEnabledException e => new(MessageKind.Info, e.Message),
+        MoveSizesException e => new(MessageKind.Error, e.Message, "Free some space, raise the limit, or fix what could not be read, then start the copy again."),
         CopyAlreadyRunningException e => new(MessageKind.Warning, e.Message, "Wait for the other window to finish."),
         CopyNotesFolderException e => new(MessageKind.Error, e.Message, "Fix the folder, then start the copy again."),
         CopyNotesUnreadableException e => new(MessageKind.Error, e.Message, "Nothing was changed."),
