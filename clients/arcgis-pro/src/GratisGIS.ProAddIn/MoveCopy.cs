@@ -74,7 +74,8 @@ internal static class MoveCopy
     }
 
     /// <summary>Why the button is off, or null when it can be pressed. The same rules the start checks again.</summary>
-    public static string? WhyNot(LayerRow row) => CopyScreen.Buttons(ScreenFor(row), MoveSwitch.Gate) is { CanStart: false } b ? b.WhyNotStart : null;
+    public static string? WhyNot(LayerRow row) =>
+        CopyScreen.Buttons(ScreenFor(row), MoveSwitch.Gate) is { CanStart: false } b ? b.WhyNotStart : ChoiceGuard.Why(row.Choices, row.LayerName);
 
     public static async Task RunAsync(LayerRow row)
     {
@@ -82,6 +83,7 @@ internal static class MoveCopy
         if (client is null) { GgUi.Tell("Sign in first", "Sign in to GratisGIS, then copy the layer."); return; }
         var screen = ScreenFor(row);
         if (CopyScreen.Buttons(screen, MoveSwitch.Gate) is { CanStart: false } off) { GgUi.Tell("Not ready to copy", off.WhyNotStart ?? "The copy cannot start."); return; }
+        if (ChoiceGuard.Why(row.Choices, row.LayerName) is { } held) { GgUi.Tell("Not ready to copy", held); return; }
 
         // A layer whose attachment table cannot be read stays where it is: the copy would not know what it leaves behind.
         var (attachFacts, attachRead) = await QueuedTask.Run(() =>
@@ -124,7 +126,7 @@ internal static class MoveCopy
             var result = await MoveFlow.RunAsync(MoveSwitch.Gate, screen,
                 c => ProSourceExporter.RunSchemaAsync(row.Layer, c),
                 async (schema, c) => { var t = await MoveTarget.CreateAsync(client, schema.ZipPath, schema.ClassName, row.LayerName, defs, c); SaveTarget(key, t); return t; },
-                c => ProSourceExporter.RunAsync(row.Layer, progress, c),
+                c => ProSourceExporter.RunAsync(row.Layer, progress, c, row.Choices.DatumStep),
                 (target, export, c) => MoveStart.StartAsync(MoveSwitch.Gate, runner, screen,
                     new CopyRunRequest(target.ItemId, target.LayerId, export.ZipPath, export.ClassName, "GlobalID", export.Rows, export.SourcePoint),
                     cc => ReadSizesAsync(client, new FileInfo(export.ZipPath).Length, attachBytes, export.ZipPath, cc), progress,
@@ -170,6 +172,59 @@ internal static class MoveCopy
             else GgUi.Tell("The copy did not finish", m.Text, m.NextStep);
         }
         finally { lock (Running) Running.Remove(row.Layer.URI); (source as IDisposable)?.Dispose(); (dialog as IDisposable)?.Dispose(); }
+    }
+
+    /// <summary>
+    /// The grid of the export. The export is WGS84 written by Pro into a new file geodatabase, and the probe logs of State Plane and WGS84 layers both show this
+    /// grid (origin -400, -400 and a resolution of 1E-09 degrees). The check refuses nothing on its own if Pro ever wrote another: the vertices would not land on it and
+    /// every shape would read as "cannot compare".
+    /// </summary>
+    internal static readonly Grid ExportGrid = new(-400, -400, 1e-9);
+
+    /// <summary>
+    /// Compares a copied layer with its source, row by row, and shows the result. Read only on both sides: nothing is recorded as verified here, so a match
+    /// or a mismatch changes nothing on the portal or in the source.
+    /// </summary>
+    public static async Task CheckAsync(LayerRow row)
+    {
+        if (!MoveSwitch.Gate.IsOn) return;
+        var client = GratisModule.Current.Session.Client;
+        if (client is null) { GgUi.Tell("Sign in first", "Sign in to GratisGIS, then check the copy."); return; }
+        if (ChoiceGuard.Why(row.Choices, row.LayerName) is { } held) { GgUi.Tell("Not ready to check", held); return; }
+        var dialog = new ArcGIS.Desktop.Framework.Threading.Tasks.ProgressDialog($"Checking {row.LayerName}", "The check was stopped. Nothing was changed.", 100, true);
+        var ps = new ArcGIS.Desktop.Framework.Threading.Tasks.CancelableProgressorSource(dialog);
+        try
+        {
+            var ct = ps.Progressor.CancellationToken;
+            var me = await new UsersApi(client).MeAsync(ct);
+            var identity = await LayerExport.SourceIdentityAsync(row.Layer) ?? row.Layer.URI;
+            var key = CopyRunner.NormalizePortal(client.PortalUrl) + "|" + me.Id + "|" + identity;
+            if (!LoadTargets().TryGetValue(key, out var target)) { GgUi.Tell("This layer has not been copied", "Copy it first, then check the copy."); return; }
+            var saved = new FileCopyRunMemory(Folder("copyruns")).Load($"{me.Id}|{target.ItemId}|{target.LayerId}");
+            if (saved is null || string.IsNullOrWhiteSpace(saved.JobId)) { GgUi.Tell("There is no finished copy to check", "The copy of this layer did not finish, or its notes are gone. Copy it again, then check."); return; }
+            var state = await new MoveApi(client).GetAsync(target.ItemId, target.LayerId, ct);
+            if (state.State is not (MoveState.Copied or MoveState.Verified) || state.RunId != saved.RunId)
+            { GgUi.Tell("The copy is not finished", "The portal does not show this run as copied. Finish the copy first, then check it."); return; }
+            if (!GgUi.Ask($"Check the copy of {row.LayerName}?", ComparisonReport.AskNoEdits, "The check reads every row of the source and of the copy and compares them. It changes nothing in either.", "Check", "Not now")) return;
+
+            dialog.Show();
+            var notCarried = (await ProSourceExporter.ReadFieldDefinitionsAsync(row.Layer)).Where(d => d.Drop).Select(d => d.Name).ToList();
+            var source = await ProSourceLayer.CreateAsync(row.Layer, ExportGrid, row.Choices.DatumStep, notCarried);
+            // Dates need the zone they were entered in, which the copy does not apply yet: a layer with dates reads as "cannot compare" for those rows, never as equal.
+            var outcome = await new CheckRun(new RowHashClient(client)).RunAsync(source, target.ItemId, target.LayerId, source.Plan.Kinds,
+                source.HasShapes ? ExportGrid : null, null, null, new CopyIdentity(saved.RunId, saved.JobId!), ct);
+            dialog.Hide();
+            var lines = outcome.Lines().ToList();
+            if (outcome.Report is { } rep) lines.AddRange(rep.NotPartOfCheck());
+            var ok = outcome.Report?.AllMatch == true;
+            GgUi.Tell(ok ? $"The copy of {row.LayerName} matches the source" : outcome.Report is null ? "The check did not finish" : "The check found differences", ok ? "Every row matches. Nothing was recorded." : "Nothing was recorded.", string.Join("\n", lines));
+        }
+        catch (Exception ex)
+        {
+            dialog.Hide();
+            GgUi.Tell("The check did not finish", ex.Message.Length > 0 ? ex.Message : "Something went wrong.", "Nothing was changed in the source or in GratisGIS.");
+        }
+        finally { (ps as IDisposable)?.Dispose(); (dialog as IDisposable)?.Dispose(); }
     }
 
     /// <summary>A listing already read, handed to the preflight so the files are not hashed twice. It reads nothing else.</summary>

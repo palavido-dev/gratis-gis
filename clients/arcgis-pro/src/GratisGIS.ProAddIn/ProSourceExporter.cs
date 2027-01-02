@@ -19,21 +19,46 @@ internal sealed class ProSourceExporter : ISourceExporter
 {
     private readonly FeatureLayer _layer;
     private readonly bool _schemaOnly;
+    private readonly string? _step;
+    /// <param name="step">The datum step the person chose, by the name Pro gave it (for example "NAD_1983_To_WGS_1984_5 (1515)"), or null to let Pro pick as it does today.</param>
     /// <param name="schemaOnly">Export the layer's fields, domains and shape type with no rows (an expression no row meets), to make the empty portal layer from.</param>
-    public ProSourceExporter(FeatureLayer layer, bool schemaOnly = false) { _layer = layer; _schemaOnly = schemaOnly; }
+    public ProSourceExporter(FeatureLayer layer, bool schemaOnly = false, string? step = null) { _layer = layer; _schemaOnly = schemaOnly; _step = step; }
+
+    /// <summary>
+    /// The one name in a step's identity (the text Pro's transformation is identified by, a JSON object with a list of named transformations).
+    /// A step of several parts, or an identity that cannot be read, is refused: how the tool takes several names has not been tried, and a guess could export with another step.
+    /// </summary>
+    internal static string? SingleStepName(string identity)
+    {
+        // The identity reads "2283 to 4326, {json of the step}", or "no datum step, 2283 to 4326" when Pro used none.
+        if (ShapeTransformation.IsNoStep(identity)) return null;
+        var brace = identity.IndexOf('{');
+        if (brace < 0) throw new SourceExportException("The datum step you chose could not be read. Nothing was exported. Choose it again.");
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(identity[brace..]);
+            var names = doc.RootElement.GetProperty("geoTransforms").EnumerateArray()
+                .Select(e => e.TryGetProperty("name", out var n) ? n.GetString() : null).ToList();
+            if (names.Count == 1 && !string.IsNullOrWhiteSpace(names[0])) return names[0]!;
+            throw new SourceExportException($"The datum step you chose has {names.Count} parts, and the copy cannot name a step like that to Pro yet. Nothing was exported. Choose a single step, or leave it to Pro.");
+        }
+        catch (System.Text.Json.JsonException) { throw new SourceExportException("The datum step you chose could not be read. Nothing was exported. Choose it again."); }
+        catch (KeyNotFoundException) { throw new SourceExportException("The datum step you chose could not be read. Nothing was exported. Choose it again."); }
+        catch (InvalidOperationException) { throw new SourceExportException("The datum step you chose could not be read. Nothing was exported. Choose it again."); }
+    }
 
     /// <summary>The layer's schema with no rows, zipped, for <see cref="MoveTarget.CreateAsync"/>. Same checks and clean-up as the full export.</summary>
     public static async Task<SourceExportResult> RunSchemaAsync(FeatureLayer layer, CancellationToken ct) =>
         await SourceExport.RunAsync(new ProSourceExporter(layer, true), Path.GetTempPath(), ClassNameFor(layer.Name), 1_000_000, FreeBytes, null, ct).ConfigureAwait(false);
 
     /// <summary>The whole export for one layer: the estimate and free space come from the drive the export goes to (the temporary folder).</summary>
-    public static async Task<SourceExportResult> RunAsync(FeatureLayer layer, IProgress<(double Fraction, string Message)>? progress, CancellationToken ct)
+    public static async Task<SourceExportResult> RunAsync(FeatureLayer layer, IProgress<(double Fraction, string Message)>? progress, CancellationToken ct, string? step = null)
     {
         if (await QueuedTask.Run(() => (int)layer.GetSelection().GetCount()).ConfigureAwait(false) > 0)
             throw new SourceExportException($"\"{layer.Name}\" has features selected. The export takes every feature of the layer, so clear the selection first. Nothing was exported.");
         var estimate = await EstimateBytesAsync(layer).ConfigureAwait(false);
         var name = ClassNameFor(layer.Name);
-        return await SourceExport.RunAsync(new ProSourceExporter(layer), Path.GetTempPath(), name, estimate, FreeBytes, progress, ct).ConfigureAwait(false);
+        return await SourceExport.RunAsync(new ProSourceExporter(layer, false, step), Path.GetTempPath(), name, estimate, FreeBytes, progress, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -120,7 +145,12 @@ internal sealed class ProSourceExporter : ISourceExporter
 
         // WGS84 at full precision, done by Pro itself. preserveGlobalIds keeps the source GlobalIDs: the move pairs rows by them. The selection is empty (checked before), the definition query is refused by the Check.
         var target = Path.Combine(gdbPath, className);
-        var env = Geoprocessing.MakeEnvironmentArray(outputCoordinateSystem: SpatialReferences.WGS84, preserveGlobalIds: true);
+        // A step the person chose is named to the tool. A step made of several parts is refused: how the tool takes several names has not been tried, and a guess could export with another step.
+        string? stepName = null;
+        if (!string.IsNullOrWhiteSpace(_step)) stepName = SingleStepName(_step);
+        var env = stepName is null
+            ? Geoprocessing.MakeEnvironmentArray(outputCoordinateSystem: SpatialReferences.WGS84, preserveGlobalIds: true)
+            : Geoprocessing.MakeEnvironmentArray(outputCoordinateSystem: SpatialReferences.WGS84, preserveGlobalIds: true, geographicTransformations: stepName);
         progress?.Report((0.1, "Pro is exporting the layer"));
         // A schema-only export uses an expression no row can meet, so Pro writes the fields and domains and no rows.
         var args = _schemaOnly ? Geoprocessing.MakeValueArray(_layer, target, "1=0") : Geoprocessing.MakeValueArray(_layer, target);
