@@ -26,7 +26,7 @@ export class IngestTimeoutException extends HttpException {
  */
 export async function withIngestDeadline<T>(
   work: Promise<T>,
-  opts: { ms?: number; signal?: AbortSignal; what: string },
+  opts: { ms?: number | undefined; signal?: AbortSignal | undefined; what: string },
 ): Promise<T> {
   const ms = opts.ms ?? ingestProbeTimeoutMs();
   let timer: NodeJS.Timeout | undefined;

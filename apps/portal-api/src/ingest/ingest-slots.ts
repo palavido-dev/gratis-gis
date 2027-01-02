@@ -19,13 +19,13 @@ const perUser = new Map<string, number>();
 const log = new Logger('IngestSlots');
 
 /** Who holds a slot, since when, and for what: what an operator needs to see when imports stay refused. */
-const holders = new Map<symbol, { userId: string; label: string; since: number }>();
+const holders = new Map<symbol, { label: string; since: number }>();
 
 /** The slots held right now, oldest first. For the log line on a refusal and for tests. */
-export function ingestSlotHolders(now = Date.now()): Array<{ userId: string; label: string; heldSeconds: number }> {
+export function ingestSlotHolders(now = Date.now()): Array<{ label: string; heldSeconds: number }> {
   return [...holders.values()]
     .sort((a, b) => a.since - b.since)
-    .map((h) => ({ userId: h.userId, label: h.label, heldSeconds: Math.round((now - h.since) / 1000) }));
+    .map((h) => ({ label: h.label, heldSeconds: Math.round((now - h.since) / 1000) }));
 }
 
 export class IngestBusyException extends HttpException {
@@ -56,17 +56,21 @@ export function acquireIngestSlot(userId: string, label = 'import'): () => void 
   if (mine >= MAX_PER_USER || globalInFlight >= MAX_GLOBAL) {
     // A slot is never taken away from work that is really running, so a refusal that lasts is a slot
     // something forgot to give back. Naming who holds each one, and for how long, is how it is found.
+    // No user or file names in the log: what is held, for how long, and what was refused.
     log.warn(
-      `Import refused for ${userId}: ${ingestSlotHolders()
-        .map((h) => `${h.userId} ${h.label} for ${h.heldSeconds}s`)
-        .join('; ') || 'no holder recorded'}`,
+      `${label} refused (${mine >= MAX_PER_USER ? 'this person already has one' : 'the server is full'}, ${globalInFlight} of ${MAX_GLOBAL} in use): ${
+        ingestSlotHolders()
+          .map((h) => `${h.label} for ${h.heldSeconds}s`)
+          .join('; ') || 'no holder recorded'
+      }`,
     );
     throw new IngestBusyException();
   }
   perUser.set(userId, mine + 1);
   globalInFlight += 1;
   const token = Symbol(userId);
-  holders.set(token, { userId, label, since: Date.now() });
+  holders.set(token, { label, since: Date.now() });
+  log.log(`${label} started (${globalInFlight} of ${MAX_GLOBAL} in use)`);
   let released = false;
   return () => {
     if (released) return;

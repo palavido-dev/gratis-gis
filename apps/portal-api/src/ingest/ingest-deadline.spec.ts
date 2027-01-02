@@ -42,7 +42,7 @@ describe('ingest deadline', () => {
   it('names who holds a slot and for how long', () => {
     acquireIngestSlot('alice', 'stage');
     const [h] = ingestSlotHolders(Date.now() + 90_000);
-    expect(h).toMatchObject({ userId: 'alice', label: 'stage', heldSeconds: 90 });
+    expect(h).toEqual({ label: 'stage', heldSeconds: 90 });
   });
 
   it('reads the limit from the environment and never goes below a second', () => {

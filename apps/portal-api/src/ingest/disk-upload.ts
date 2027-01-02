@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, Logger } from '@nestjs/common';
 import type { Request } from 'express';
 import { mkdtemp, readdir, rm, stat, statfs } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -39,6 +39,8 @@ import {
  * filling the disk with uploads that were never going to be used.
  */
 
+const log = new Logger('IngestUpload');
+
 /** Uploads one user may be sending at once. */
 const MAX_RECEIVING_PER_USER = 2;
 
@@ -76,20 +78,16 @@ export async function admitUpload(
   }
   const userKey = user?.id ?? 'anonymous';
   if ((receivingPerUser.get(userKey) ?? 0) >= MAX_RECEIVING_PER_USER) {
+    log.warn(`Upload refused: ${receivingPerUser.get(userKey)} of ${MAX_RECEIVING_PER_USER} already arriving for this person`);
     throw new IngestBusyException();
   }
   const declared = Number(req.headers['content-length'] ?? '');
   const bytes = Number.isFinite(declared) && declared > 0 ? declared : 0;
-  // Free space already reflects the part of other uploads written so
-  // far, and their full declared size is added again here: this errs
-  // on the side of refusing, never of overfilling.
-  const free = opts.freeBytes ?? (await freeBytesAt(opts.dir ?? tmpdir()));
-  if (
-    !Number.isFinite(free) ||
-    free < receivingBytes + bytes + INGEST_DISK_HEADROOM_BYTES
-  ) {
-    throw new IngestDiskException();
-  }
+  // The place is taken and the way to give it back is in place BEFORE anything is awaited. A small upload can
+  // be read to its end while the free space is still being measured; a listener added after that wait never
+  // hears 'end' or 'close', and the place would be held until the process restarted (two such uploads from one
+  // person refuse every later upload with "Too many imports").
+  const others = receivingBytes;
   receivingBytes += bytes;
   receivingPerUser.set(userKey, (receivingPerUser.get(userKey) ?? 0) + 1);
   let released = false;
@@ -101,8 +99,20 @@ export async function admitUpload(
     if (next <= 0) receivingPerUser.delete(userKey);
     else receivingPerUser.set(userKey, next);
   };
-  req.once('end', release);
-  req.once('close', release);
+  const r = req as Request & { readableEnded?: boolean; destroyed?: boolean };
+  if (r.readableEnded || r.destroyed) release();
+  else {
+    req.once('end', release);
+    req.once('close', release);
+  }
+  // Free space already reflects the part of other uploads written so
+  // far, and their full declared size is added again here: this errs
+  // on the side of refusing, never of overfilling.
+  const free = opts.freeBytes ?? (await freeBytesAt(opts.dir ?? tmpdir()));
+  if (!Number.isFinite(free) || free < others + bytes + INGEST_DISK_HEADROOM_BYTES) {
+    release();
+    throw new IngestDiskException();
+  }
 }
 
 function diskStorageFor(requirePublish: boolean) {
