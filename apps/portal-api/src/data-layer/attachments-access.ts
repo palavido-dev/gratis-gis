@@ -2,7 +2,7 @@
 import { isFormSubmissionsTable } from './form-submissions-table.js';
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 
-import { tableHiddenByAreaLimit, tableParentClipFor, type TableParentReader } from './layer-access.js';
+import { FORM_TABLE_ADD_ONLY, tableHiddenByAreaLimit, tableParentClipFor, type TableParentReader } from './layer-access.js';
 import { CLOSED_GEO_LIMIT } from '../common/closed-geo-limit.js';
 import type { CollectionWriteGrant } from './collection-grant.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
@@ -64,9 +64,11 @@ export async function assertAttachmentAccess(
   } catch (err) {
     // A photo on a record added to a form's own Submissions table through a collection.
     // An add (with its grant), or a read of the caller's own photos on that table.
-    if (!(err instanceof NotFoundException) || !(mode === 'download' || (mode === 'write' && viaCollection))) throw err;
+    if (!(err instanceof NotFoundException)) throw err;
     const view = await items.getFormTableForCollector?.(user, itemId);
     if (!view) throw err;
+    // Removing a photo from a form's own table is refused in words, not as not-found.
+    if (!(mode === 'download' || (mode === 'write' && viaCollection))) throw new ForbiddenException(FORM_TABLE_ADD_ONLY);
     item = view as unknown as typeof item;
     viaCollectorView = true;
   }

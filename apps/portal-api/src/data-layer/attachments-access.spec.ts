@@ -89,6 +89,13 @@ describe('assertAttachmentAccess for a collector who cannot open a form\'s Submi
     ).resolves.toMatchObject({ isTable: true, limited: true, shareScope: { ownRowsOnly: { userId: 'u1' } } });
   });
 
+  it('is told in words that a photo cannot be removed there', async () => {
+    const { items, sharing } = view(['form-paired']);
+    await expect(
+      assertAttachmentAccess(items, sharing, user, 'item-1', 'submissions', 'remove'),
+    ).rejects.toThrow('takes new records only');
+  });
+
   it('gets nothing for a layer that is not a form\'s own frozen table', async () => {
     const { items, sharing } = view([]);
     await expect(
