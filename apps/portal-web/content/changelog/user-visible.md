@@ -21,6 +21,11 @@ new release banner when cutting a version tag.
 
 <!-- entries below this line are surfaced on the public landing page -->
 
+## [2.8.0] - 2027-01-02
+
+## 2027-01-02 - Paths, areas, features and routes in forms
+A form can now ask for a path or an area drawn on the map, an area around a point, a feature of another layer, or a route between stops, in the web form and on the Android and iPhone apps. Small uploads also no longer use up a person's upload places, which could refuse every later import until the server restarted, and two people on one map keep both their changes to a shared drawing.
+
 ## [2.7.5] - 2026-12-31
 
 ## 2026-12-31 - A security update to the WebSocket library
