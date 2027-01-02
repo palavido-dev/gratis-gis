@@ -29,6 +29,29 @@ internal static class MoveCopy
 
     private static string Folder(string name) => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GratisGIS", "ArcGISPro", name);
 
+    // The portal layer made for a source layer is remembered (item and layer ids and the title, nothing secret) so that a second try continues into it
+    // instead of making another. It is kept per portal, person and source.
+    private static string TargetsFile => Path.Combine(Folder("copyruns"), "targets.json");
+    private sealed record Remembered(string ItemId, string LayerId, string Title);
+
+    private static Dictionary<string, Remembered> LoadTargets()
+    {
+        try { return File.Exists(TargetsFile) ? JsonSerializer.Deserialize<Dictionary<string, Remembered>>(File.ReadAllText(TargetsFile)) ?? new() : new(); }
+        catch (Exception) { return new(); }
+    }
+
+    private static void SaveTarget(string key, MoveTargetLayer t)
+    {
+        try
+        {
+            var all = LoadTargets();
+            all[key] = new Remembered(t.ItemId, t.LayerId, t.Title);
+            Directory.CreateDirectory(Path.GetDirectoryName(TargetsFile)!);
+            File.WriteAllText(TargetsFile, JsonSerializer.Serialize(all));
+        }
+        catch (Exception) { /* a target that is not remembered means the next try makes a new layer, which the person can delete; it never corrupts a copy */ }
+    }
+
     /// <summary>The Check screen's state for this row, as the one value the Copy screen takes. Acceptances carry only for warnings that belong to this exact result.</summary>
     internal static CopyScreenInputs ScreenFor(LayerRow row)
     {
@@ -74,15 +97,21 @@ internal static class MoveCopy
                 (path, p, c) => new ResumableUploader(client, new HttpPartPutter(Http), new FileUploadMemory(UploadMemoryPath.Default())).UploadAsync(path, p, c),
                 new FileCopyRunMemory(Folder("copyruns")), me.Id);
             var defs = await ProSourceExporter.ReadFieldDefinitionsAsync(row.Layer);
+            var identity = await LayerExport.SourceIdentityAsync(row.Layer) ?? row.Layer.URI;
+            var key = CopyRunner.NormalizePortal(client.PortalUrl) + "|" + me.Id + "|" + identity;
+            MoveTargetLayer? existing = LoadTargets().TryGetValue(key, out var r0) ? new MoveTargetLayer(r0.ItemId, r0.LayerId, r0.Title) : null;
+            var estimate = await ProSourceExporter.EstimateBytesAsync(row.Layer);
 
             var result = await MoveFlow.RunAsync(MoveSwitch.Gate, screen,
                 c => ProSourceExporter.RunSchemaAsync(row.Layer, c),
-                (schema, c) => MoveTarget.CreateAsync(client, schema.ZipPath, schema.ClassName, row.LayerName, defs, c),
+                async (schema, c) => { var t = await MoveTarget.CreateAsync(client, schema.ZipPath, schema.ClassName, row.LayerName, defs, c); SaveTarget(key, t); return t; },
                 c => ProSourceExporter.RunAsync(row.Layer, progress, c),
                 (target, export, c) => MoveStart.StartAsync(MoveSwitch.Gate, runner, screen,
                     new CopyRunRequest(target.ItemId, target.LayerId, export.ZipPath, export.ClassName, "GlobalID", export.Rows, export.SourcePoint),
-                    cc => ReadSizesAsync(client, export, cc), progress, null, c),
-                null, ct);
+                    cc => ReadSizesAsync(client, new FileInfo(export.ZipPath).Length, export.ZipPath, cc), progress, null, c),
+                existing, ct,
+                // The same sizes against the estimate, before anything is exported or made: a layer that cannot fit is turned away at once.
+                MoveStart.SizeGate(cc => ReadSizesAsync(client, estimate, Path.GetTempPath(), cc)));
 
             dialog.Hide();
             var notes = result.TargetNotes.Count == 0 ? null : string.Join("\n", result.TargetNotes);
@@ -100,14 +129,13 @@ internal static class MoveCopy
     }
 
     /// <summary>Every size read now, each one null when it could not be read (which stops the copy). The export's own size is the file just made.</summary>
-    private static async Task<SizeFacts> ReadSizesAsync(PortalClient client, SourceExportResult export, CancellationToken ct)
+    private static async Task<SizeFacts> ReadSizesAsync(PortalClient client, long? exportBytes, string pathOnDrive, CancellationToken ct)
     {
-        long? exportBytes = null, free = null, limit = null;
+        long? free = null, limit = null;
         var quota = QuotaFacts.Unread;
-        try { exportBytes = new FileInfo(export.ZipPath).Length; } catch (Exception) { }
         try
         {
-            var root = Path.GetPathRoot(Path.GetFullPath(export.ZipPath));
+            var root = Path.GetPathRoot(Path.GetFullPath(pathOnDrive));
             if (!string.IsNullOrEmpty(root)) free = new DriveInfo(root).AvailableFreeSpace;
         }
         catch (Exception) { }

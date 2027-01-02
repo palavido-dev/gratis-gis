@@ -241,6 +241,7 @@ internal sealed class MovePaneViewModel : DockPane
 internal sealed class LayerRow : INotifyPropertyChanged
 {
     private readonly Func<LayerRow, Task> _recheck;
+    private bool _copying;
     public event PropertyChangedEventHandler? PropertyChanged;
     private void Raise(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 
@@ -251,7 +252,14 @@ internal sealed class LayerRow : INotifyPropertyChanged
         foreach (var f in result.Infos) Details.Add(f.Title);
         ShowLayerCommand = new RelayCommand(ShowLayer);
         CheckAgainCommand = new RelayCommand(async () => await _recheck(this));
-        CopyCommand = new RelayCommand(async () => await MoveCopy.RunAsync(this), () => MoveCopy.WhyNot(this) is null);
+        // One copy at a time per layer: the flag is set before the first await, so a second press while the first is running does nothing.
+        CopyCommand = new RelayCommand(async () =>
+        {
+            if (_copying) return;
+            _copying = true; CommandManager.InvalidateRequerySuggested();
+            try { await MoveCopy.RunAsync(this); }
+            finally { _copying = false; CommandManager.InvalidateRequerySuggested(); }
+        }, () => !_copying && MoveCopy.WhyNot(this) is null);
     }
 
     public FeatureLayer Layer { get; }
