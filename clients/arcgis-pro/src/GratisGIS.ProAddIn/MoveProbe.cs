@@ -24,6 +24,7 @@ internal static class MoveProbe
 
     public static async Task RunAsync(LayerRow row)
     {
+        if (!MoveSwitch.Gate.IsOn) return;
         var layer = row.Layer;
         var log = new StringBuilder();
         void L(string s) => log.AppendLine(s);
@@ -118,10 +119,21 @@ internal static class MoveProbe
                     if (ProShapeReader.Identify(t) == id) { tr = t; break; }
                 L(tr is null ? "Could not find Pro's own transformation object for this name to project the source with." : "Source projected with Pro's transformation " + id);
             }
-            else L("Source projected with Pro's default for this source (nothing named).");
+            else if (srcSr is not null && srcSr.Wkid != 4326)
+            {
+                // No name given: ask Pro for the transformation it would pick itself, and project with that one, so the two sides are compared like with like.
+                try
+                {
+                    tr = ProjectionTransformation.Create(srcSr, SpatialReferences.WGS84);
+                    L("Source projected with the transformation Pro picks for this source: " + ProShapeReader.Identify(tr));
+                }
+                catch (Exception e) { L("Could not ask Pro which transformation it picks (" + e.Message + "); the source is projected with GeometryEngine.Project, which may pick another."); }
+            }
+            else L("The source is already in WGS84: no transformation is involved.");
 
             using var layerFc = layer.GetFeatureClass();
-            double maxX = 0, maxY = 0; int compared = 0, skipped = 0, vertices = 0;
+            double maxX = 0, maxY = 0, lat = 0; int compared = 0, skipped = 0, vertices = 0;
+            if (exp.Count == 0) L($"The export holds no rows with a shape for \"{oid} <= {Rows}\". On a database whose object ids start higher, nothing is selected: use a layer whose ids start low.");
             using var cur = layerFc.Search(new QueryFilter { WhereClause = $"{oid} <= {Rows}" }, false);
             while (cur.MoveNext())
             {
@@ -135,11 +147,11 @@ internal static class MoveProbe
                 if (a is null || b is null || a.Count != b.Count) { skipped++; continue; }
                 for (var i = 0; i < a.Count; i++)
                 {
-                    maxX = Math.Max(maxX, Math.Abs(a[i].X - b[i].X)); maxY = Math.Max(maxY, Math.Abs(a[i].Y - b[i].Y)); vertices++;
+                    maxX = Math.Max(maxX, Math.Abs(a[i].X - b[i].X)); maxY = Math.Max(maxY, Math.Abs(a[i].Y - b[i].Y)); lat = b[i].Y; vertices++;
                 }
                 compared++;
             }
-            L($"Compared {compared} rows ({vertices} vertices), skipped {skipped}. Largest difference: x {maxX.ToString("R", CultureInfo.InvariantCulture)} degrees, y {maxY.ToString("R", CultureInfo.InvariantCulture)} degrees (about {(Math.Max(maxX, maxY) * 111_320).ToString("0.######", CultureInfo.InvariantCulture)} m).");
+            L($"Compared {compared} rows ({vertices} vertices), skipped {skipped}. Largest difference: x {maxX.ToString("R", CultureInfo.InvariantCulture)} degrees, y {maxY.ToString("R", CultureInfo.InvariantCulture)} degrees (about {Math.Max(maxX * Math.Cos(lat * Math.PI / 180), maxY) * 111_320:0.######} m, using the latitude of the last vertex).");
         });
     }
 
