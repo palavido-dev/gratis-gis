@@ -159,6 +159,8 @@ public class SourceExportTests : IDisposable
 
 public class MoveTargetTests
 {
+    private static readonly FieldDefinition[] Defs = { new("Owner", "Owner name", FieldKind.Text, 40, 0, 0, false) };
+
     private static (FakeHandler, PortalClient) Setup(string stage)
     {
         var h = new FakeHandler()
@@ -183,7 +185,7 @@ public class MoveTargetTests
         var f = Zip();
         try
         {
-            var t = await MoveTarget.CreateAsync(c, f, "Parcels", " Parcels ");
+            var t = await MoveTarget.CreateAsync(c, f, "Parcels", " Parcels ", Defs);
             Assert.Equal("item9", t.ItemId);
             Assert.Equal("parcels", t.LayerId);
             Assert.DoesNotContain(h.Calls, x => x.Url.Contains("import-jobs"));
@@ -202,7 +204,7 @@ public class MoveTargetTests
         var f = Zip();
         try
         {
-            await Assert.ThrowsAsync<MoveTargetException>(() => MoveTarget.CreateAsync(c, f, "Parcels", "Parcels"));
+            await Assert.ThrowsAsync<MoveTargetException>(() => MoveTarget.CreateAsync(c, f, "Parcels", "Parcels", Defs));
             Assert.DoesNotContain(h.Calls, x => x.Url.EndsWith("/api/items"));
         }
         finally { File.Delete(f); }
@@ -212,7 +214,7 @@ public class MoveTargetTests
     public async Task Blank_title_refuses_before_any_call()
     {
         var (h, c) = Setup(OneLayer);
-        await Assert.ThrowsAsync<MoveTargetException>(() => MoveTarget.CreateAsync(c, "none.zip", "Parcels", " "));
+        await Assert.ThrowsAsync<MoveTargetException>(() => MoveTarget.CreateAsync(c, "none.zip", "Parcels", " ", Defs));
         Assert.Empty(h.Calls);
     }
 }
