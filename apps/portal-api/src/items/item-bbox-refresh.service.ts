@@ -116,6 +116,9 @@ export class ItemBboxRefreshService implements OnModuleInit {
   private closing = false;
   /** Set when shutdown stopped waiting and is about to close the database: a flush still running must not start another query. */
   private abandoned = false;
+  /** Set when drain() has finished: nothing is waiting, the database is about to close. */
+  private drained = false;
+  private warnedLate = false;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -179,6 +182,14 @@ export class ItemBboxRefreshService implements OnModuleInit {
    * the queue without waiting out the window.
    */
   async flushPending(itemId: string): Promise<void> {
+    // After the drain has finished nothing may query: the database is closing. Said once, so the next stray flush names its caller.
+    if (this.drained) {
+      if (!this.warnedLate) {
+        this.warnedLate = true;
+        this.log.warn(`bbox flush for item=${itemId} was asked for after shutdown finished and was refused\n${new Error().stack ?? ''}`);
+      }
+      return;
+    }
     const timer = this.timers.get(itemId);
     if (timer !== undefined) {
       clearTimeout(timer);
@@ -251,6 +262,7 @@ export class ItemBboxRefreshService implements OnModuleInit {
       );
       await Promise.all(Array.from(this.inFlight.values()));
     }
+    this.drained = true;
   }
 
   /**
@@ -266,7 +278,7 @@ export class ItemBboxRefreshService implements OnModuleInit {
   }
 
   private live(): void {
-    if (this.abandoned) throw new FlushAbandoned();
+    if (this.abandoned || this.drained) throw new FlushAbandoned();
   }
 
   /** True while a flush is scheduled or work is waiting. */

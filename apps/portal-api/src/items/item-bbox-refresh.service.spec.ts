@@ -620,6 +620,17 @@ describe('ItemBboxRefreshService: shutdown', () => {
     expect(jest.getTimerCount()).toBe(0);
   });
 
+  it('refuses a flush asked for after the drain has finished, and says so once', async () => {
+    const w = makeWorld(standardRows(), STANDARD_REFS);
+    await w.service.drain();
+    const warn = jest.spyOn((w.service as unknown as { log: { warn: (m: string) => void } }).log, 'warn').mockImplementation(() => undefined);
+    await w.service.flushPending(LAYER);
+    await w.service.flushPending(LAYER);
+    expect(w.findFirst).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]![0])).toContain('asked for after shutdown finished');
+  });
+
   it('registers its drain with the database service, so the pool closes after it', () => {
     const register = jest.fn();
     const svc = new ItemBboxRefreshService(
