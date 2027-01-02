@@ -700,4 +700,37 @@ public class PickListCompareTests
         var n = Assert.Single(MoveCheck.Evaluate(f).Findings, x => x.Code == "pick-lists-not-compared");
         Assert.Contains("not signed in", n.Detail);
     }
+
+    [Fact]
+    public void One_list_that_cannot_be_matched_does_not_stop_the_others_being_checked()
+    {
+        var f = MoveCheckTests.CleanFacts() with
+        {
+            PortalListsCompared = true,
+            Domains = new[]
+            {
+                new DomainFacts("Kinds", DomainKind.Coded, 2, 1) { NotComparedBecause = "The portal has more than one pick list named \"Kinds\"." },
+                new DomainFacts("Status", DomainKind.Coded, 3, 2),
+            },
+        };
+        var r = MoveCheck.Evaluate(f).Findings;
+        var one = Assert.Single(r, x => x.Code == "pick-list-not-compared");
+        Assert.Contains("Kinds", one.Title);
+        Assert.Contains("more than one", one.Detail);
+        // The list that could be compared is still judged: it is new.
+        Assert.Contains(r, x => x.Code == "pick-list-new" && x.Title.Contains("Status"));
+        Assert.DoesNotContain(r, x => x.Code == "pick-list-new" && x.Title.Contains("Kinds"));
+        Assert.DoesNotContain(r, x => x.Code == "pick-lists-not-compared");
+    }
+
+    [Fact]
+    public void The_reason_names_the_list_and_what_is_wrong_with_it()
+    {
+        var two = new[] { new PortalPickList("a", "Kinds", new[] { "1" }), new PortalPickList("b", "Kinds", new[] { "1" }) };
+        Assert.Contains("more than one", PickListCompare.WhyNot("Kinds", two));
+        Assert.Contains("capital letters", PickListCompare.WhyNot("Kinds", new[] { new PortalPickList("a", "KINDS", new[] { "1" }) }));
+        Assert.Contains("could not be read", PickListCompare.WhyNot("Kinds", null));
+        Assert.Null(PickListCompare.WhyNot("Kinds", new[] { new PortalPickList("a", "Kinds", new[] { "1" }) }));
+        Assert.Null(PickListCompare.WhyNot("Kinds", Array.Empty<PortalPickList>()));
+    }
 }

@@ -86,6 +86,15 @@ public static class PickListCompare
     /// <c>Compared</c> is false when it cannot be said (the portal was not asked, or two lists have the same name, or one differs only in case). A list of the same name
     /// that the person cannot see cannot be found, so it reads as no list: the check says the new list is created, and the portal decides.
     /// </summary>
+    /// <summary>The plain reason a list cannot be compared, or null when it can. Says which list, so the others are not blamed.</summary>
+    public static string? WhyNot(string domainName, IReadOnlyList<PortalPickList>? found)
+    {
+        if (found is null) return $"The portal's pick lists named \"{domainName}\" could not be read.";
+        if (found.Count > 1) return $"The portal has more than one pick list named \"{domainName}\".";
+        if (found.Count == 1 && !string.Equals(found[0].Title, domainName, StringComparison.Ordinal)) return $"The portal has a pick list that differs from \"{domainName}\" only in capital letters.";
+        return null;
+    }
+
     public static (bool Compared, PortalListMatch? Match) Compare(string domainName, IReadOnlyList<string> sourceCodes, IReadOnlyList<PortalPickList>? found)
     {
         if (found is null) return (false, null);
