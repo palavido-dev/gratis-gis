@@ -1,0 +1,133 @@
+<UserControl x:Class="GratisGIS.ProAddIn.MovePaneView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:GratisGIS.ProAddIn"
+             d:DataContext="{d:DesignInstance Type=local:MovePaneViewModel}"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="d"
+             d:DesignHeight="640" d:DesignWidth="360">
+  <UserControl.Resources>
+    <BooleanToVisibilityConverter x:Key="B2V" />
+    <!-- The status chip: a word and a symbol, tinted by tone. -->
+    <Style x:Key="Move.Chip" TargetType="Border">
+      <Setter Property="Padding" Value="7,1" />
+      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="Background" Value="{DynamicResource Gg.WarnBg}" />
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding Tone}" Value="ok"><Setter Property="Background" Value="{DynamicResource Gg.OkBg}" /></DataTrigger>
+        <DataTrigger Binding="{Binding Tone}" Value="stop"><Setter Property="Background" Value="{DynamicResource Gg.StopBg}" /></DataTrigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="Move.ChipText" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource Gg.WarnText}" />
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding Tone}" Value="ok"><Setter Property="Foreground" Value="{DynamicResource Gg.OkText}" /></DataTrigger>
+        <DataTrigger Binding="{Binding Tone}" Value="stop"><Setter Property="Foreground" Value="{DynamicResource Gg.StopText}" /></DataTrigger>
+      </Style.Triggers>
+    </Style>
+    <DataTemplate x:Key="Move.Option">
+      <Button Command="{Binding Command}" Margin="0,0,0,4" HorizontalContentAlignment="Left" Padding="8,4" AutomationProperties.Name="{Binding Label}">
+        <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
+      </Button>
+    </DataTemplate>
+    <DataTemplate x:Key="Move.Issue">
+      <StackPanel Margin="0,8,0,0">
+        <TextBlock Text="{Binding KindText}" Visibility="{Binding HasKind, Converter={StaticResource B2V}}" FontSize="11" Foreground="{DynamicResource Gg.Text2}" />
+        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource Gg.Text2}" TextWrapping="Wrap" Margin="0,2,0,0" />
+        <TextBlock Text="{Binding Fix}" Visibility="{Binding HasFix, Converter={StaticResource B2V}}" TextWrapping="Wrap" Margin="0,2,0,0" />
+        <TextBlock Text="{Binding NoteText}" Visibility="{Binding HasNote, Converter={StaticResource B2V}}" Foreground="{DynamicResource Gg.Text2}" TextWrapping="Wrap" Margin="0,2,0,0" />
+        <Button Content="Open attribute table" Command="{Binding OpenTableCommand}" Visibility="{Binding HasTableButton, Converter={StaticResource B2V}}"
+                HorizontalAlignment="Left" Margin="0,6,0,0" />
+        <ItemsControl ItemsSource="{Binding Options}" ItemTemplate="{StaticResource Move.Option}" Visibility="{Binding ShowOptions, Converter={StaticResource B2V}}" Margin="0,6,0,0">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Vertical" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+        </ItemsControl>
+        <StackPanel Visibility="{Binding ShowZones, Converter={StaticResource B2V}}" Orientation="Horizontal" Margin="0,6,0,0">
+          <ComboBox ItemsSource="{Binding ZoneList}" SelectedItem="{Binding SelectedZone, Mode=TwoWay}" MinWidth="170" Margin="0,0,6,0" AutomationProperties.Name="Time zone the dates were entered in" />
+          <Button Content="Use this zone" Command="{Binding UseZoneCommand}" />
+        </StackPanel>
+        <StackPanel Visibility="{Binding HasPending, Converter={StaticResource B2V}}" Margin="0,6,0,0">
+          <TextBlock Text="{Binding PendingText}" TextWrapping="Wrap" FontWeight="SemiBold" />
+          <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+            <Button Content="Yes, do this" Command="{Binding ConfirmCommand}" Style="{StaticResource Gg.PrimaryButton}" Margin="0,0,6,0" />
+            <Button Content="Cancel" Command="{Binding CancelCommand}" />
+          </StackPanel>
+        </StackPanel>
+        <StackPanel Visibility="{Binding IsSettled, Converter={StaticResource B2V}}" Margin="0,6,0,0">
+          <TextBlock Text="{Binding SettledText}" TextWrapping="Wrap" Foreground="{DynamicResource Gg.OkText}" />
+          <Button Content="Undo" Command="{Binding UndoCommand}" HorizontalAlignment="Left" Margin="0,4,0,0" />
+        </StackPanel>
+        <TextBlock Text="{Binding Problem}" Visibility="{Binding HasProblem, Converter={StaticResource B2V}}" Foreground="{DynamicResource Gg.StopText}" TextWrapping="Wrap" Margin="0,4,0,0" />
+      </StackPanel>
+    </DataTemplate>
+    <DataTemplate x:Key="Move.Layer">
+      <Border Margin="0,0,0,8" Padding="10,8" Background="{DynamicResource Gg.Bg2}" BorderBrush="{DynamicResource Gg.Border}" BorderThickness="1" CornerRadius="3"
+              AutomationProperties.Name="{Binding AutomationName}">
+        <StackPanel>
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+            <TextBlock Text="{Binding LayerName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+            <Border Grid.Column="1" Style="{StaticResource Move.Chip}" Margin="8,0,0,0"><TextBlock Text="{Binding StateText}" Style="{StaticResource Move.ChipText}" /></Border>
+          </Grid>
+          <ItemsControl ItemsSource="{Binding Issues}" ItemTemplate="{StaticResource Move.Issue}" Visibility="{Binding HasIssues, Converter={StaticResource B2V}}" />
+          <Expander Header="Details" Margin="0,8,0,0" Visibility="{Binding HasDetails, Converter={StaticResource B2V}}" Foreground="{DynamicResource Gg.Text2}">
+            <ItemsControl ItemsSource="{Binding Details}" Margin="0,4,0,0">
+              <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" Foreground="{DynamicResource Gg.Text2}" Margin="0,2,0,0" /></DataTemplate></ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </Expander>
+          <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+            <Button Content="Show layer" Command="{Binding ShowLayerCommand}" Margin="0,0,6,0" />
+            <Button Content="Check again" Command="{Binding CheckAgainCommand}" Margin="0,0,6,0" />
+            <Button Content="Copy to GratisGIS" Command="{Binding CopyCommand}" Visibility="{Binding CopyShown, Converter={StaticResource B2V}}" Margin="0,0,6,0" />
+            <Button Content="Check the copy (test)" Command="{Binding CheckCopyCommand}" Visibility="{Binding CopyShown, Converter={StaticResource B2V}}" Margin="0,0,6,0" />
+            <Button Content="Switch to GratisGIS (test)" Command="{Binding SwitchCommand}" Visibility="{Binding CopyShown, Converter={StaticResource B2V}}" Margin="0,0,6,0" />
+            <Button Content="Switch back to SDE (test)" Command="{Binding SwitchBackCommand}" Visibility="{Binding CopyShown, Converter={StaticResource B2V}}" Margin="0,0,6,0" />
+            <Button Content="Export probe (test)" Command="{Binding ProbeCommand}" Visibility="{Binding CopyShown, Converter={StaticResource B2V}}" />
+          </StackPanel>
+          <TextBlock Text="{Binding CopyWhyNot}" Visibility="{Binding ShowCopyWhyNot, Converter={StaticResource B2V}}" TextWrapping="Wrap" Margin="0,6,0,0" Foreground="{DynamicResource Gg.Text2}" />
+        </StackPanel>
+      </Border>
+    </DataTemplate>
+  </UserControl.Resources>
+  <Border Background="{DynamicResource Gg.Bg}" TextElement.Foreground="{DynamicResource Gg.Text}">
+    <Grid Margin="12">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="*" />
+        <RowDefinition Height="Auto" />
+      </Grid.RowDefinitions>
+      <StackPanel Grid.Row="0">
+        <TextBlock Text="Move to GratisGIS" FontSize="15" FontWeight="SemiBold" />
+        <TextBlock Text="Checks what would stop or change a move. Nothing here changes your layers or your geodatabase." TextWrapping="Wrap" Foreground="{DynamicResource Gg.Text2}" Margin="0,4,0,8" />
+        <StackPanel Orientation="Horizontal">
+          <RadioButton Content="Whole map" IsChecked="{Binding WholeMap}" GroupName="MoveScope" Margin="0,0,14,0" IsEnabled="{Binding NotBusy}" />
+          <RadioButton Content="Selected layers" IsChecked="{Binding SelectedOnly}" GroupName="MoveScope" IsEnabled="{Binding NotBusy}" />
+        </StackPanel>
+        <Button Content="Check" Command="{Binding CheckCommand}" Style="{StaticResource Gg.PrimaryButton}" HorizontalAlignment="Left" Margin="0,8,0,8" />
+        <TextBlock Text="{Binding Headline}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="{Binding HasRows, Converter={StaticResource B2V}}" />
+        <StackPanel Visibility="{Binding HasNotes, Converter={StaticResource B2V}}" Margin="0,0,0,8">
+          <Button Content="{Binding NotesButtonText}" Command="{Binding AcceptNotesCommand}" HorizontalAlignment="Left" Visibility="{Binding NotAccepting, Converter={StaticResource B2V}}" />
+          <StackPanel Visibility="{Binding Accepting, Converter={StaticResource B2V}}">
+            <TextBlock Text="These notes need no fix. Accepting records them in the report. It does not settle anything that needs your choice." TextWrapping="Wrap" />
+            <ItemsControl ItemsSource="{Binding ListedNotes}" Margin="0,4,0,0" AutomationProperties.Name="Notes to accept">
+              <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,2,0,0" /></DataTemplate></ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+              <Button Content="Yes, accept these notes" Command="{Binding ConfirmNotesCommand}" Style="{StaticResource Gg.PrimaryButton}" Margin="0,0,6,0" />
+              <Button Content="Cancel" Command="{Binding CancelNotesCommand}" />
+            </StackPanel>
+          </StackPanel>
+        </StackPanel>
+        <Border Visibility="{Binding HasStatus, Converter={StaticResource B2V}}" Padding="10,8" Margin="0,0,0,8" Background="{DynamicResource Gg.Bg2}" BorderBrush="{DynamicResource Gg.Border}" BorderThickness="1" CornerRadius="2">
+          <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
+        </Border>
+      </StackPanel>
+      <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+        <ItemsControl ItemsSource="{Binding Rows}" ItemTemplate="{StaticResource Move.Layer}" AutomationProperties.Name="Layers checked" />
+      </ScrollViewer>
+      <Button Grid.Row="2" Content="Save report" Command="{Binding SaveCommand}" HorizontalAlignment="Left" Margin="0,8,0,0" />
+    </Grid>
+  </Border>
+</UserControl>
