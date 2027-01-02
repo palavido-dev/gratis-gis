@@ -83,6 +83,16 @@ public class StyleTests
     }
 
     [Fact]
+    public void TheFilterNoteSaysWhatTheLayerOnThePortalHolds()
+    {
+        string Note(bool? uploaded) => CimStyle.Translate(PointLayer, 40, uploaded).Report.Single(r => r.Area == "Filter").Detail;
+        Assert.Contains("Only the features that match it were uploaded, so the portal layer holds just those.", Note(true));
+        Assert.Contains("already on the portal, which holds every feature", Note(false));
+        Assert.DoesNotContain("holds", Note(null));
+        Assert.DoesNotContain("every feature", Note(true));
+    }
+
+    [Fact]
     public void UniqueValuesKeepTheFieldTheValuesAndTheColors()
     {
         var t = CimStyle.Translate(UniqueLine);

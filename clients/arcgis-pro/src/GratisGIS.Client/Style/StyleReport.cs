@@ -10,7 +10,7 @@ public static class StyleReport
     /// Translates a layer's CIM, always. A missing definition or any failure while reading it gives the portal's
     /// defaults and a report line, never an exception, so a styling problem cannot stop a publish.
     /// </summary>
-    public static StyleTranslation TranslateSafely(string? cimJson, double latitudeDeg)
+    public static StyleTranslation TranslateSafely(string? cimJson, double latitudeDeg, bool? uploadedNow = null)
     {
         if (string.IsNullOrWhiteSpace(cimJson))
         {
@@ -18,7 +18,7 @@ public static class StyleReport
             empty.Report.Add(new ReportLine("Symbols", Fit.NotCarried, "The layer's symbols could not be read from Pro. The portal's defaults are used."));
             return empty;
         }
-        try { return CimStyle.Translate(cimJson, latitudeDeg); }
+        try { return CimStyle.Translate(cimJson, latitudeDeg, uploadedNow); }
         catch (Exception)
         {
             var failed = new StyleTranslation();

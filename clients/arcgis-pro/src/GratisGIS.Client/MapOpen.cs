@@ -221,7 +221,28 @@ public static class MapOpen
 }
 
 /// <summary>A layer ready to add: the address Pro opens, found through the portal's own layer numbering.</summary>
-public sealed record ResolvedLayer(OpenLayer Layer, string Url, string DatasetTitle);
+public sealed record ResolvedLayer(OpenLayer Layer, string Url, string DatasetTitle, string? Access = null);
+
+/// <summary>What to tell the person when Pro could not add a layer of an opened map, in the layer's own terms.</summary>
+public static class OpenFailure
+{
+    /// <summary>True when the layer is shared with everyone, so Pro needs no sign-in for it.</summary>
+    public static bool IsPublic(string? access) => string.Equals(access, "public", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>True when Pro would have asked for a sign-in: the portal says the layer is not shared with everyone.</summary>
+    public static bool NeedsKey(string? access) => !string.IsNullOrWhiteSpace(access) && !IsPublic(access);
+
+    /// <summary>One sentence of why and what to do, not Pro's own message.</summary>
+    public static string Reason(string? access, string? username, string? proMessage)
+    {
+        var who = string.IsNullOrWhiteSpace(username) ? "your user name" : $"your user name ({username.Trim()})";
+        if (NeedsKey(access))
+            return $"It is not shared with everyone, so Pro needs {who} and a personal API key as the password. Add an API key, then open the map again and fill in Pro's sign-in box.";
+        if (IsPublic(access))
+            return "Pro could not open it, although it is shared with everyone. Pro keeps a failed sign-in until it restarts, so if it was private a moment ago, restart Pro and open the map again.";
+        return CatalogHints.ExplainAddFailure(proMessage, username) ?? "Pro could not open it, most likely because the sign-in box was canceled or refused.";
+    }
+}
 
 /// <summary>Finds the FeatureServer address of each layer. A layer that cannot be found is skipped with its reason, never guessed.</summary>
 public static class MapOpenResolver
@@ -250,7 +271,8 @@ public static class MapOpenResolver
             var key = l.LayerKey ?? LayerNumbering.Resolve(info.Value.Numbering, null, info.Value.Item);
             var number = key is null ? (int?)null : LayerNumbering.NumberFor(info.Value.Numbering, key);
             if (number is null) { skipped.Add(new SkippedLayer(l.Title, "The portal did not give this layer a number, so it is not guessed.")); continue; }
-            resolved.Add(new ResolvedLayer(l, FeatureServer.LayerUrl(client.PortalUrl, l.ItemId, info.Value.Title, number.Value), info.Value.Title));
+            var itemAccess = info.Value.Item.ValueKind == JsonValueKind.Object && info.Value.Item.TryGetProperty("access", out var acc) && acc.ValueKind == JsonValueKind.String ? acc.GetString() : null;
+            resolved.Add(new ResolvedLayer(l, FeatureServer.LayerUrl(client.PortalUrl, l.ItemId, info.Value.Title, number.Value), info.Value.Title, itemAccess));
         }
         return (resolved, skipped);
     }

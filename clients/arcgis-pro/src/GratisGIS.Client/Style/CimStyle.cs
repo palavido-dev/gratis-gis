@@ -84,10 +84,10 @@ public static class CimStyle
     /// Translate one feature layer. <paramref name="layerCimJson"/> is the CIMFeatureLayer JSON. <paramref name="latitudeDeg"/>
     /// is the latitude to convert map scales to zoom levels at (the layer's centre; 40 when unknown).
     /// </summary>
-    public static StyleTranslation Translate(string layerCimJson, double latitudeDeg = 40)
+    public static StyleTranslation Translate(string layerCimJson, double latitudeDeg = 40, bool? uploadedNow = null)
     {
         var result = new StyleTranslation();
-        var ctx = new Ctx(result);
+        var ctx = new Ctx(result) { Uploaded = uploadedNow };
         JsonDocument doc;
         try { doc = JsonDocument.Parse(layerCimJson ?? ""); }
         catch (JsonException)
@@ -319,6 +319,8 @@ public static class CimStyle
         public readonly StyleTranslation R;
         private readonly HashSet<string> _seen = new();
         public Ctx(StyleTranslation r) => R = r;
+        /// <summary>True when the layer is uploaded by this publish, false when it was already on the portal, null when not known.</summary>
+        public bool? Uploaded { get; init; }
         public void Add(string area, Fit fit, string detail)
         {
             if (_seen.Add($"{area}|{fit}|{detail}")) R.Report.Add(new ReportLine(area, fit, detail));
@@ -930,7 +932,12 @@ public static class CimStyle
     {
         if (layer.TryGetProperty("featureTable", out var ft) && ft.ValueKind == JsonValueKind.Object
             && ft.TryGetProperty("definitionExpression", out var de) && de.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(de.AsText()))
-            ctx.Add("Filter", Fit.NotCarried, $"The layer's definition query ({Short(de.AsText()!)}) is not translated here. The portal layer holds every feature.");
+            ctx.Add("Filter", Fit.NotCarried, ctx.Uploaded switch
+            {
+                true => $"The layer's filter ({Short(de.AsText()!)}) is not put on the portal map. Only the features that match it were uploaded, so the portal layer holds just those.",
+                false => $"The layer's filter ({Short(de.AsText()!)}) is not put on the portal map. The layer was already on the portal, which holds every feature, and the map shows all of them.",
+                null => $"The layer's filter ({Short(de.AsText()!)}) is not put on the portal map.",
+            });
     }
 
     /// <summary>The portal's own zoom for a map scale at a latitude: MapLibre's 512 pixel tiles at 96 dpi.</summary>

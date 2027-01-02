@@ -1300,6 +1300,20 @@ public class MapOpenTests
     }
 
     [Fact]
+    public void A_layer_that_cannot_be_added_says_why_in_its_own_terms()
+    {
+        var priv = OpenFailure.Reason("org", "matt", "Failed to add data");
+        Assert.Contains("not shared with everyone", priv);
+        Assert.Contains("your user name (matt)", priv);
+        Assert.Contains("Add an API key", priv);
+        Assert.True(OpenFailure.NeedsKey("private"));
+        Assert.False(OpenFailure.NeedsKey("public"));
+        Assert.False(OpenFailure.NeedsKey(null));
+        Assert.Contains("restart Pro", OpenFailure.Reason("public", "matt", "x"));
+        Assert.Contains("canceled or refused", OpenFailure.Reason(null, "matt", "x"));
+    }
+
+    [Fact]
     public void The_report_names_what_opened_and_what_was_not_opened()
     {
         var r = MapOpen.Plan("Water", J(Doc)).Report();
@@ -1360,12 +1374,13 @@ public class MapOpenTests
     {
         var name1 = FeatureServer.ServiceName("i1", "Hydrant data");
         var h = new FakeHandler()
-            .On(HttpMethod.Get, "/api/items/i1", _ => FakeHandler.Json("{\"title\":\"Hydrant data\"}"))
+            .On(HttpMethod.Get, "/api/items/i1", _ => FakeHandler.Json("{\"title\":\"Hydrant data\",\"access\":\"org\"}"))
             .On(HttpMethod.Get, $"/api/geoservices/rest/services/{name1}/FeatureServer/layers", _ => FakeHandler.Json("{\"layers\":[{\"id\":7,\"name\":\"Hydrants\",\"gratisLayerId\":\"k1\"}]}"))
             .On(HttpMethod.Get, "/api/items/i2", _ => FakeHandler.Json("{\"message\":\"gone\"}", HttpStatusCode.NotFound));
         var plan = MapOpen.Plan("Water", J(Doc));
         var (ok, skipped) = await MapOpenResolver.ResolveAsync(Client(h), plan);
         Assert.Single(ok);
+        Assert.Equal("org", ok[0].Access);
         Assert.Equal($"https://portal.test/api/geoservices/rest/services/{name1}/FeatureServer/7", ok[0].Url);
         Assert.Contains(skipped, s => s.Title == "Roads" && s.Reason.Contains("not reachable"));
     }

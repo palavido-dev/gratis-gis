@@ -126,7 +126,7 @@ internal static class GgUi
     }
 
     /// <summary>A message that someone must read: a heading, one or two lines, optional banner and Details. One OK button.</summary>
-    public static void Tell(string heading, string line = "", string? details = null, Tone? banner = null, string? bannerText = null)
+    public static void Tell(string heading, string line = "", string? details = null, Tone? banner = null, string? bannerText = null, string? actionText = null, string? actionUrl = null)
     {
         var win = Window("GratisGIS", 440);
         var root = new StackPanel { Margin = new Thickness(20) };
@@ -134,6 +134,13 @@ internal static class GgUi
         if (line.Length > 0) root.Children.Add(Line(line, true, 6));
         if (banner is { } t && !string.IsNullOrEmpty(bannerText)) root.Children.Add(Banner(t, bannerText));
         if (!string.IsNullOrEmpty(details)) root.Children.Add(Details(details));
+        if (!string.IsNullOrEmpty(actionText) && !string.IsNullOrEmpty(actionUrl))
+        {
+            var action = Link(actionText);
+            action.Margin = new Thickness(0, 10, 0, 0);
+            action.Click += (_, _) => OpenInBrowser(actionUrl);
+            root.Children.Add(action);
+        }
         var ok = Primary("OK");
         ok.IsCancel = true;
         ok.Click += (_, _) => win.Close();
