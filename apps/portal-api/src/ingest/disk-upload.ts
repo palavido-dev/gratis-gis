@@ -80,16 +80,11 @@ export async function admitUpload(
   }
   const declared = Number(req.headers['content-length'] ?? '');
   const bytes = Number.isFinite(declared) && declared > 0 ? declared : 0;
-  // Free space already reflects the part of other uploads written so
-  // far, and their full declared size is added again here: this errs
-  // on the side of refusing, never of overfilling.
-  const free = opts.freeBytes ?? (await freeBytesAt(opts.dir ?? tmpdir()));
-  if (
-    !Number.isFinite(free) ||
-    free < receivingBytes + bytes + INGEST_DISK_HEADROOM_BYTES
-  ) {
-    throw new IngestDiskException();
-  }
+  // The place is taken and the way to give it back is in place BEFORE anything is awaited. A small upload can
+  // be read to its end while the free space is still being measured; a listener added after that wait never
+  // hears 'end' or 'close', and the place would be held until the process restarted (two such uploads from one
+  // person refuse every later upload with "Too many imports").
+  const others = receivingBytes;
   receivingBytes += bytes;
   receivingPerUser.set(userKey, (receivingPerUser.get(userKey) ?? 0) + 1);
   let released = false;
@@ -101,8 +96,20 @@ export async function admitUpload(
     if (next <= 0) receivingPerUser.delete(userKey);
     else receivingPerUser.set(userKey, next);
   };
-  req.once('end', release);
-  req.once('close', release);
+  const r = req as Request & { readableEnded?: boolean; destroyed?: boolean };
+  if (r.readableEnded || r.destroyed) release();
+  else {
+    req.once('end', release);
+    req.once('close', release);
+  }
+  // Free space already reflects the part of other uploads written so
+  // far, and their full declared size is added again here: this errs
+  // on the side of refusing, never of overfilling.
+  const free = opts.freeBytes ?? (await freeBytesAt(opts.dir ?? tmpdir()));
+  if (!Number.isFinite(free) || free < others + bytes + INGEST_DISK_HEADROOM_BYTES) {
+    release();
+    throw new IngestDiskException();
+  }
 }
 
 function diskStorageFor(requirePublish: boolean) {
