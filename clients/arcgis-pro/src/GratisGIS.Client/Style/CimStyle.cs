@@ -932,7 +932,8 @@ public static class CimStyle
     {
         if (layer.TryGetProperty("featureTable", out var ft) && ft.ValueKind == JsonValueKind.Object
             && ft.TryGetProperty("definitionExpression", out var de) && de.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(de.AsText()))
-            ctx.Add("Filter", Fit.NotCarried, ctx.Uploaded switch
+            // Uploaded with the filter applied: the portal layer holds what Pro showed, so the look is close, not lost.
+            ctx.Add("Filter", ctx.Uploaded == true ? Fit.Approximated : Fit.NotCarried, ctx.Uploaded switch
             {
                 true => $"The layer's filter ({Short(de.AsText()!)}) is not put on the portal map. Only the features that match it were uploaded, so the portal layer holds just those.",
                 false => $"The layer's filter ({Short(de.AsText()!)}) is not put on the portal map. The layer was already on the portal, which holds every feature, and the map shows all of them.",

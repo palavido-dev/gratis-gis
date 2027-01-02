@@ -89,16 +89,18 @@ internal static class OpenMapInPro
                     container = target;
                 }
                 // A plain address: no token in the project file. Pro asks for a sign-in the first time.
-                FeatureLayer made;
+                FeatureLayer? made;
+                string? proMessage = null;
                 try
                 {
                     made = LayerFactory.Instance.CreateLayer<FeatureLayer>(
                         new FeatureLayerCreationParams(new Uri(r.Url)) { Name = r.Layer.Title, IsVisible = r.Layer.Visible }, container);
                 }
-                catch (Exception ex)
+                catch (Exception ex) { made = null; proMessage = ex.Message; }
+                // A canceled or refused sign-in box makes Pro throw, or hand back nothing. One layer that cannot be added never stops the others.
+                if (made is null)
                 {
-                    // A canceled or refused sign-in box makes Pro throw. One layer that cannot be added never stops the others.
-                    failedKeys.Add(r.Layer); failed.Add(new SkippedLayer(r.Layer.Title, OpenFailure.Reason(r.Access, user, ex.Message)));
+                    failedKeys.Add(r.Layer); failed.Add(new SkippedLayer(r.Layer.Title, OpenFailure.Reason(r.Access, user, proMessage)));
                     if (OpenFailure.NeedsKey(r.Access)) needKey = true;
                     continue;
                 }
