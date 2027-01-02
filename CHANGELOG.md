@@ -6,6 +6,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Fixed: Screen readers now announce when an icon-only copy action succeeds.
 - Added: a route question on the web form. Place two to ten stops on the map, pick car, on foot or bike, and the saved record gets a road line with its distance and time. Saving never waits for the road: the portal draws it within about half a minute, and a straight line is shown until then. Needs engine version 13.
 - Added: the Android and iPhone field apps can answer a route question: add two to ten stops on the map or where you stand, order them, pick car, on foot or bike. The phone shows a dotted straight line; the road line, distance and time appear after the record is sent and arrive with the next sync. Every question type now works on the web and both phones. Needs engine version 13.
 - Fixed: a pick-a-feature answer chosen from the portal still shows its name when the form is opened without signal, and the search looks at the same text on both phones.
