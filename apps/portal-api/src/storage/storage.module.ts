@@ -6,6 +6,7 @@ import { EngineModule } from '../engine/engine.module.js';
 import { BasemapStyleController } from './basemap-style.controller.js';
 import { StorageController } from './storage.controller.js';
 import { StorageUsageController } from './storage-usage.controller.js';
+import { StorageLimitsController } from './storage-limits.controller.js';
 import { StorageService } from './storage.service.js';
 import { StorageQuotaModule } from './storage-quota.module.js';
 import { HistoryRetentionService } from './history-retention.service.js';
@@ -20,7 +21,7 @@ import { StorageUsageReconcileService } from './storage-usage-reconcile.service.
   // imports StorageModule.
   imports: [forwardRef(() => ItemsModule), EngineModule, StorageQuotaModule],
   providers: [StorageService, StorageUsageReconcileService, StorageHoldSweepService, HistoryRetentionService, AttachmentTrashService],
-  controllers: [StorageController, StorageUsageController, BasemapStyleController],
+  controllers: [StorageController, StorageUsageController, StorageLimitsController, BasemapStyleController],
   exports: [StorageService, StorageUsageReconcileService, StorageQuotaModule],
 })
 export class StorageModule {}
