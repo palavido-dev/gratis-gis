@@ -1,13 +1,30 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { INGEST_MAX_UPLOAD_BYTES } from '../ingest/ingest-upload-handle.js';
 import { StorageLimitsController } from './storage-limits.controller.js';
 import { StorageQuotaService } from './storage-quota.service.js';
 
 describe('StorageLimitsController', () => {
+  const contributor = { orgId: 'org-1', capabilities: new Set(['can_publish_items']) } as never;
+  const make = (l: { quotaFreeBytes: number | null; maxUploadBytes: number | null }) => {
+    const limits = jest.fn().mockResolvedValue(l);
+    return { limits, c: new StorageLimitsController({ limits } as unknown as StorageQuotaService) };
+  };
+
   it('reads the limits of the signed-in person\'s own organization only', async () => {
-    const limits = jest.fn().mockResolvedValue({ quotaFreeBytes: 5, maxUploadBytes: null });
-    const c = new StorageLimitsController({ limits } as unknown as StorageQuotaService);
-    await expect(c.get({ orgId: 'org-1' } as never)).resolves.toEqual({ quotaFreeBytes: 5, maxUploadBytes: null });
+    const { c, limits } = make({ quotaFreeBytes: 5, maxUploadBytes: null });
+    await expect(c.get(contributor)).resolves.toEqual({ quotaFreeBytes: 5, maxUploadBytes: INGEST_MAX_UPLOAD_BYTES });
     expect(limits).toHaveBeenCalledWith('org-1');
+  });
+
+  it('gives the smaller of the organization\'s limit and the import route\'s fixed cap', async () => {
+    await expect(make({ quotaFreeBytes: null, maxUploadBytes: 1000 }).c.get(contributor)).resolves.toMatchObject({ maxUploadBytes: 1000 });
+    await expect(make({ quotaFreeBytes: null, maxUploadBytes: INGEST_MAX_UPLOAD_BYTES * 2 }).c.get(contributor)).resolves.toMatchObject({ maxUploadBytes: INGEST_MAX_UPLOAD_BYTES });
+  });
+
+  it('refuses a person who may not import files', async () => {
+    const { c, limits } = make({ quotaFreeBytes: 5, maxUploadBytes: null });
+    await expect(c.get({ orgId: 'org-1', capabilities: new Set() } as never)).rejects.toThrow('contributor or admin');
+    expect(limits).not.toHaveBeenCalled();
   });
 });
 
