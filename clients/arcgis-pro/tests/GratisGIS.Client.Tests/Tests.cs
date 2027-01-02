@@ -1286,9 +1286,9 @@ public class MapOpenTests
         var rich = MapOpen.Plan("Water", J("{\"layers\":[{\"id\":\"a\",\"title\":\"A\",\"labels\":{\"enabled\":true},\"filter\":{\"combinator\":\"all\",\"clauses\":[{\"field\":\"x\",\"op\":\"=\",\"value\":\"1\"}]},"
             + "\"scale\":{\"minZoom\":5,\"maxZoom\":null},\"interactions\":{\"editingEnabled\":true},\"popup\":{\"enabled\":true,\"mode\":\"all\",\"fields\":[],\"titleTemplate\":\"\",\"bodyTemplate\":\"\"},"
             + "\"source\":{\"kind\":\"data-layer\",\"itemId\":\"i\",\"layerKey\":\"k\"}}],\"drawings\":[{}]}"));
-        Assert.Equal(new[] { "symbols and colors", "labels", "filters", "scale limits", "field marks", "drawings" }, rich.Lost.ToArray());
+        Assert.Equal(new[] { "symbols and colors", "labels", "field marks", "drawings" }, rich.Lost.ToArray());
         Assert.DoesNotContain("pop-ups", rich.Lost);
-        Assert.Equal("1 layer. Symbols and colors, labels, filters and more stay in the portal.", rich.Notice());
+        Assert.Equal("1 layer. Symbols and colors, labels, field marks and more stay in the portal.", rich.Notice());
         Assert.Equal("Opened \"Water\"", rich.NoticeTitle());
     }
 

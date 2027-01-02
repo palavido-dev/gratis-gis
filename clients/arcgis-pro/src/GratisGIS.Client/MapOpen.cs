@@ -6,7 +6,7 @@ namespace GratisGIS.Client;
 /// <summary>A data layer of a portal map that Pro can draw, in the map's order (first is the top).</summary>
 /// <param name="LayerKey">The layer's id inside the dataset, or null when an older map does not say (then the portal's numbering decides, and only when that is certain).</param>
 /// <param name="GroupId">The id of the group entry the layer sits in, or null.</param>
-public sealed record OpenLayer(string Title, string ItemId, string? LayerKey, bool Visible, double Opacity, string? Group, string? GroupId = null, bool GroupVisible = true);
+public sealed record OpenLayer(string Title, string ItemId, string? LayerKey, bool Visible, double Opacity, string? Group, string? GroupId = null, bool GroupVisible = true, LayerLook? Look = null);
 
 /// <summary>A layer of the portal map that is not opened, with the reason in plain words.</summary>
 public sealed record SkippedLayer(string Title, string Reason);
@@ -14,8 +14,11 @@ public sealed record SkippedLayer(string Title, string Reason);
 /// <summary>The camera of the portal map: where it looks and the Pro scale for its zoom.</summary>
 public sealed record OpenView(double Longitude, double Latitude, double Scale);
 
-public sealed record MapOpenPlan(string Title, IReadOnlyList<OpenLayer> Layers, IReadOnlyList<SkippedLayer> Skipped, OpenView? View, IReadOnlyList<string>? LostList = null)
+public sealed record MapOpenPlan(string Title, IReadOnlyList<OpenLayer> Layers, IReadOnlyList<SkippedLayer> Skipped, OpenView? View, IReadOnlyList<string>? LostList = null, IReadOnlyList<SkippedLayer>? NotAppliedList = null)
 {
+    /// <summary>Things on a layer that could not be copied to Pro (a filter whose test Pro cannot say). Each is named with its reason, never dropped silently.</summary>
+    public IReadOnlyList<SkippedLayer> NotApplied => NotAppliedList ?? Array.Empty<SkippedLayer>();
+
     /// <summary>What this map really had that Pro does not show. Only things the portal map uses are listed, so a map without labels never mentions labels.</summary>
     public IReadOnlyList<string> Lost => LostList ?? Array.Empty<string>();
 
@@ -35,7 +38,7 @@ public sealed record MapOpenPlan(string Title, IReadOnlyList<OpenLayer> Layers, 
     }
 
     /// <summary>Only when a layer could not be opened is a window needed.</summary>
-    public bool NeedsWindow => Skipped.Count > 0;
+    public bool NeedsWindow => Skipped.Count > 0 || NotApplied.Count > 0;
 
     public string Report()
     {
@@ -45,7 +48,12 @@ public sealed record MapOpenPlan(string Title, IReadOnlyList<OpenLayer> Layers, 
             lines.Add("These layers were not opened:");
             lines.AddRange(Skipped.Select(s => $"  {s.Title}: {s.Reason}"));
         }
-        lines.Add("Came across: the layer order and groups, what is on or off, transparency and the starting view.");
+        if (NotApplied.Count > 0)
+        {
+            lines.Add("These could not be copied, so the layer shows everything it has:");
+            lines.AddRange(NotApplied.Select(s => $"  {s.Title}: {s.Reason}"));
+        }
+        lines.Add("Came across: the layer order and groups, what is on or off, transparency, filters, zoom limits and the starting view.");
         if (Lost.Count > 0) lines.Add("Not shown in Pro: " + JoinWords(Lost) + ".");
         lines.Add("The portal map keeps everything.");
         return string.Join("\n", lines);
@@ -67,12 +75,16 @@ public static class MapOpen
         var layers = new List<OpenLayer>();
         var skipped = new List<SkippedLayer>();
         var groups = new Dictionary<string, (string Title, bool Visible)>();
+        var groupEntries = new Dictionary<string, JsonElement>();
         JsonElement list = default;
         var hasList = data.ValueKind == JsonValueKind.Object && data.TryGetProperty("layers", out list) && list.ValueKind == JsonValueKind.Array;
         if (hasList)
             foreach (var e in list.EnumerateArray())
                 if (e.ValueKind == JsonValueKind.Object && Source(e) is { } s && Str(s, "kind") == "group")
+                {
                     groups[Str(e, "id") ?? ""] = (Str(e, "title") ?? "Group", !(e.TryGetProperty("visible", out var gv) && gv.ValueKind == JsonValueKind.False));
+                    groupEntries[Str(e, "id") ?? ""] = e;
+                }
         if (hasList)
             foreach (var e in list.EnumerateArray())
             {
@@ -100,7 +112,7 @@ public static class MapOpen
                 var visible = !(e.TryGetProperty("visible", out var v) && v.ValueKind == JsonValueKind.False);
                 var gid = Str(e, "groupId");
                 var known = gid is not null && groups.TryGetValue(gid, out var gt);
-                layers.Add(new OpenLayer(name, item, string.IsNullOrEmpty(key) ? null : key, visible, opacity, known ? groups[gid!].Title : null, known ? gid : null, !known || groups[gid!].Visible));
+                layers.Add(new OpenLayer(name, item, string.IsNullOrEmpty(key) ? null : key, visible, opacity, known ? groups[gid!].Title : null, known ? gid : null, !known || groups[gid!].Visible, LayerLook.Read(e, GroupChain(e, groupEntries))));
             }
         OpenView? view = null;
         if (data.ValueKind == JsonValueKind.Object && data.TryGetProperty("center", out var c) && c.ValueKind == JsonValueKind.Array && c.GetArrayLength() == 2
@@ -113,6 +125,20 @@ public static class MapOpen
         return new MapOpenPlan(title, layers, skipped, view, LostFor(data));
     }
 
+    /// <summary>The groups a layer sits in, its own group first and then the group that holds that one. Stops on a cycle or an unknown group.</summary>
+    private static IReadOnlyList<JsonElement> GroupChain(JsonElement entry, Dictionary<string, JsonElement> groups)
+    {
+        var chain = new List<JsonElement>();
+        var seen = new HashSet<string>();
+        var id = Str(entry, "groupId");
+        while (id is not null && seen.Add(id) && groups.TryGetValue(id, out var g))
+        {
+            chain.Add(g);
+            id = Str(g, "groupId");
+        }
+        return chain;
+    }
+
     /// <summary>
     /// What the map has that opening does not bring across. Each look-alike the add-in learns to translate comes off this list, so the
     /// notice never names a thing that did come across. Only data layers that open are looked at.
@@ -121,7 +147,7 @@ public static class MapOpen
     {
         var lost = new List<string>();
         if (data.ValueKind != JsonValueKind.Object) return lost;
-        bool labels = false, popups = false, filters = false, scale = false, marks = false, styled = false;
+        bool labels = false, popups = false, marks = false, styled = false;
         if (data.TryGetProperty("layers", out var list) && list.ValueKind == JsonValueKind.Array)
             foreach (var e in list.EnumerateArray())
             {
@@ -136,16 +162,11 @@ public static class MapOpen
                         || (p.TryGetProperty("enabled", out var pe) && pe.ValueKind == JsonValueKind.False);
                     if (custom) popups = true;
                 }
-                if (e.TryGetProperty("filter", out var f) && f.ValueKind == JsonValueKind.Object && f.TryGetProperty("clauses", out var fc) && fc.ValueKind == JsonValueKind.Array && fc.GetArrayLength() > 0) filters = true;
-                if (e.TryGetProperty("scale", out var sc) && sc.ValueKind == JsonValueKind.Object
-                    && ((sc.TryGetProperty("minZoom", out var mn) && mn.ValueKind == JsonValueKind.Number) || (sc.TryGetProperty("maxZoom", out var mx) && mx.ValueKind == JsonValueKind.Number))) scale = true;
                 if (e.TryGetProperty("interactions", out var ia) && ia.ValueKind == JsonValueKind.Object && ia.TryGetProperty("editingEnabled", out var ee) && ee.ValueKind == JsonValueKind.True) marks = true;
             }
         if (styled) lost.Add("symbols and colors");
         if (labels) lost.Add("labels");
         if (popups) lost.Add("pop-ups");
-        if (filters) lost.Add("filters");
-        if (scale) lost.Add("scale limits");
         if (marks) lost.Add("field marks");
         if (data.TryGetProperty("drawings", out var d) && d.ValueKind == JsonValueKind.Array && d.GetArrayLength() > 0) lost.Add("drawings");
         return lost;
