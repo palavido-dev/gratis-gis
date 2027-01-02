@@ -225,3 +225,4 @@ GRATIS_SAML both not passed through on purpose: SAML stays off until the last SA
 GRATIS_PROVIDER_CHECK_LIMIT_HOURS both fallback for the per-person limit when the Admin page has none saved (default 72, 12 to 336); the page is the setting
 # Road lines of saved routes (on by default). A test and emergency switch only; nothing in an install needs to change it.
 ROUTE_FILL_WORKER both emergency stop for the road-line worker (set to 0); on by default, so no install passes it
+GG_INGEST_PROBE_TIMEOUT_MS both last-resort limit on a stuck file read (15 minutes); the default is right for every install, and support can set it in the container when one needs it
