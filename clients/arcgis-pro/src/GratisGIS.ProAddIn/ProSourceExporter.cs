@@ -18,7 +18,13 @@ namespace GratisGIS.ProAddIn;
 internal sealed class ProSourceExporter : ISourceExporter
 {
     private readonly FeatureLayer _layer;
-    public ProSourceExporter(FeatureLayer layer) => _layer = layer;
+    private readonly bool _schemaOnly;
+    /// <param name="schemaOnly">Export the layer's fields, domains and shape type with no rows (an expression no row meets), to make the empty portal layer from.</param>
+    public ProSourceExporter(FeatureLayer layer, bool schemaOnly = false) { _layer = layer; _schemaOnly = schemaOnly; }
+
+    /// <summary>The layer's schema with no rows, zipped, for <see cref="MoveTarget.CreateAsync"/>. Same checks and clean-up as the full export.</summary>
+    public static async Task<SourceExportResult> RunSchemaAsync(FeatureLayer layer, CancellationToken ct) =>
+        await SourceExport.RunAsync(new ProSourceExporter(layer, true), Path.GetTempPath(), ClassNameFor(layer.Name), 1_000_000, FreeBytes, null, ct).ConfigureAwait(false);
 
     /// <summary>The whole export for one layer: the estimate and free space come from the drive the export goes to (the temporary folder).</summary>
     public static async Task<SourceExportResult> RunAsync(FeatureLayer layer, IProgress<(double Fraction, string Message)>? progress, CancellationToken ct)
@@ -61,7 +67,7 @@ internal sealed class ProSourceExporter : ISourceExporter
         Task.FromResult("utc:" + DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture));
 
     public Task<long?> CountSourceAsync(CancellationToken ct) =>
-        QueuedTask.Run(() => { using var fc = _layer.GetFeatureClass(); return (long?)fc.GetCount(); });
+        _schemaOnly ? Task.FromResult<long?>(0) : QueuedTask.Run(() => { using var fc = _layer.GetFeatureClass(); return (long?)fc.GetCount(); });
 
     public async Task ExportAsync(string gdbPath, string className, IProgress<(double Fraction, string Message)>? progress, CancellationToken ct)
     {
@@ -75,7 +81,8 @@ internal sealed class ProSourceExporter : ISourceExporter
         var target = Path.Combine(gdbPath, className);
         var env = Geoprocessing.MakeEnvironmentArray(outputCoordinateSystem: SpatialReferences.WGS84, preserveGlobalIds: true);
         progress?.Report((0.1, "Pro is exporting the layer"));
-        var args = Geoprocessing.MakeValueArray(_layer, target);
+        // A schema-only export uses an expression no row can meet, so Pro writes the fields and domains and no rows.
+        var args = _schemaOnly ? Geoprocessing.MakeValueArray(_layer, target, "1=0") : Geoprocessing.MakeValueArray(_layer, target);
         var run = await Geoprocessing.ExecuteToolAsync("conversion.ExportFeatures", args, env, null, null, GPExecuteToolFlags.None).ConfigureAwait(false);
         if (run.IsFailed) throw new SourceExportException("Pro could not export the layer: " + Messages(run));
     }
