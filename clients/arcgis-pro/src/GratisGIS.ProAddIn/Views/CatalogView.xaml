@@ -178,7 +178,8 @@
       </Border>
 
       <Popup x:Name="AccountMenu" StaysOpen="False" AllowsTransparency="True" Placement="Bottom">
-        <Border Background="{DynamicResource Gg.Bg}" BorderBrush="{DynamicResource Gg.Border}" BorderThickness="1" Margin="0,0,6,6" MinWidth="190">
+        <Border Background="{DynamicResource Gg.Bg}" BorderBrush="{DynamicResource Gg.Border}" BorderThickness="1" Margin="0,0,6,6" MinWidth="190"
+                KeyboardNavigation.DirectionalNavigation="Cycle" KeyboardNavigation.TabNavigation="Cycle">
           <Border.Effect><DropShadowEffect BlurRadius="8" ShadowDepth="2" Opacity="0.35" /></Border.Effect>
           <Button Content="{Binding SignOutLabel}" Command="{Binding SignOutCommand}" Click="OnAccountItemClick" Style="{StaticResource Gg.MenuItem}" />
         </Border>
@@ -188,7 +189,7 @@
       <Popup x:Name="ItemMenu" StaysOpen="False" AllowsTransparency="True" Placement="Bottom">
         <Border Background="{DynamicResource Gg.Bg}" BorderBrush="{DynamicResource Gg.Border}" BorderThickness="1" Margin="0,0,6,6" MinWidth="190">
           <Border.Effect><DropShadowEffect BlurRadius="8" ShadowDepth="2" Opacity="0.35" /></Border.Effect>
-          <StackPanel>
+          <StackPanel KeyboardNavigation.DirectionalNavigation="Cycle" KeyboardNavigation.TabNavigation="Cycle">
             <Button Content="{Binding PrimaryLabel}" Command="{Binding PrimaryCommand}" Click="OnMenuItemClick" Style="{StaticResource Gg.MenuItem}" FontWeight="SemiBold" />
             <Button Content="Open in portal" Command="{Binding OpenCommand}" Click="OnMenuItemClick" Style="{StaticResource Gg.MenuItem}" />
             <Border Height="1" Background="{DynamicResource Gg.Border}" Margin="0,3" />

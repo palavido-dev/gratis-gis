@@ -15,6 +15,14 @@ public partial class CatalogView : UserControl
         Resources.MergedDictionaries.Add(Theme.Palette());
         Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/GratisGIS.ProAddIn;component/Views/GgStyles.xaml", UriKind.Relative) });
         InitializeComponent();
+        foreach (var menu in new[] { ItemMenu, AccountMenu })
+        {
+            var m = menu;
+            m.Opened += (_, _) => FocusFirstEntry(m);
+            m.Closed += (_, _) => { var back = _returnFocus; _returnFocus = null; back?.Focus(); };
+            // A popup takes no keyboard focus by itself, so Escape is caught on its content.
+            if (m.Child is UIElement content) content.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { m.IsOpen = false; e.Handled = true; } };
+        }
     }
 
     // PasswordBox.Password cannot be bound, so hand it to the view model here.
@@ -26,12 +34,34 @@ public partial class CatalogView : UserControl
     // ---- the row menu ----
     // Every route ends in OpenMenu: the row's "..." button, a right click, and the Menu key or Shift+F10.
 
-    private void OpenMenu(UIElement target, PlacementMode placement)
+    // Where focus goes back to when a menu closes: the button or row that opened it.
+    private UIElement? _returnFocus;
+
+    private void OpenMenu(UIElement target, PlacementMode placement, UIElement? returnFocus = null)
     {
         ItemMenu.IsOpen = false;
         ItemMenu.PlacementTarget = target;
         ItemMenu.Placement = placement;
+        _returnFocus = returnFocus ?? target;
         ItemMenu.IsOpen = true;
+    }
+
+    /// <summary>Puts keyboard focus on the first enabled entry once the popup is up, so Tab, the arrow keys, Enter and Escape all work.</summary>
+    private static void FocusFirstEntry(Popup menu)
+    {
+        menu.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, new Action(() =>
+        {
+            if (FirstEntry(menu.Child) is { } entry) { entry.Focus(); Keyboard.Focus(entry); }
+        }));
+    }
+
+    private static Button? FirstEntry(DependencyObject? d)
+    {
+        if (d is null) return null;
+        if (d is Button b && b.IsEnabled && b.IsVisible) return b;
+        for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(d); i++)
+            if (FirstEntry(System.Windows.Media.VisualTreeHelper.GetChild(d, i)) is { } found) return found;
+        return null;
     }
 
     private static ListBoxItem? RowAt(ItemsControl list, object? source) =>
@@ -49,7 +79,7 @@ public partial class CatalogView : UserControl
     {
         if (RowAt(ItemList, e.OriginalSource) is not { } item || DataContext is not CatalogViewModel vm) return;
         if (item.DataContext is ItemRow row) vm.Selected = row;
-        OpenMenu(ItemList, PlacementMode.MousePoint);
+        OpenMenu(ItemList, PlacementMode.MousePoint, item);
         e.Handled = true;
     }
 
@@ -70,7 +100,8 @@ public partial class CatalogView : UserControl
             OpenMenu(item, PlacementMode.Bottom);
             e.Handled = true;
         }
-        else if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None && vm.PrimaryCommand.CanExecute(null))
+        // Enter on the row's "..." button opens that menu (the button handles it); it is not the row's main action.
+        else if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None && Keyboard.FocusedElement is not Button && vm.PrimaryCommand.CanExecute(null))
         {
             vm.PrimaryCommand.Execute(null);
             e.Handled = true;
@@ -81,6 +112,7 @@ public partial class CatalogView : UserControl
     {
         AccountMenu.IsOpen = false;
         AccountMenu.PlacementTarget = (UIElement)sender;
+        _returnFocus = (UIElement)sender;
         AccountMenu.IsOpen = true;
     }
 
