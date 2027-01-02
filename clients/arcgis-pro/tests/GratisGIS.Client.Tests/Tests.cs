@@ -1267,6 +1267,30 @@ public class MapOpenTests
     }
 
     [Fact]
+    public void Groups_carry_their_parent_so_a_group_in_a_group_opens_inside_it()
+    {
+        var plan = MapOpen.Plan("Water", J("{\"layers\":["
+            + "{\"id\":\"outer\",\"title\":\"Outer\",\"source\":{\"kind\":\"group\"}},"
+            + "{\"id\":\"inner\",\"title\":\"Inner\",\"groupId\":\"outer\",\"visible\":false,\"source\":{\"kind\":\"group\"}},"
+            + "{\"id\":\"a\",\"title\":\"Hydrants\",\"groupId\":\"inner\",\"source\":{\"kind\":\"data-layer\",\"itemId\":\"i1\",\"layerKey\":\"k1\"}},"
+            + "{\"id\":\"loop\",\"title\":\"Loop\",\"groupId\":\"loop\",\"source\":{\"kind\":\"group\"}}]}"));
+        var inner = plan.Groups.Single(g => g.Id == "inner");
+        Assert.Equal(("Inner", false, "outer"), (inner.Title, inner.Visible, inner.ParentId));
+        Assert.Null(plan.Groups.Single(g => g.Id == "outer").ParentId);
+        Assert.Null(plan.Groups.Single(g => g.Id == "loop").ParentId);
+        Assert.Equal("inner", plan.Layers.Single().GroupId);
+    }
+
+    [Fact]
+    public void A_layer_with_no_source_is_named_as_not_opened_never_dropped()
+    {
+        var plan = MapOpen.Plan("Water", J("{\"layers\":[{\"id\":\"x\",\"title\":\"Lost\"}]}"));
+        Assert.Empty(plan.Layers);
+        Assert.Equal("Lost", plan.Skipped.Single().Title);
+        Assert.True(plan.NeedsWindow);
+    }
+
+    [Fact]
     public void The_report_names_what_opened_and_what_was_not_opened()
     {
         var r = MapOpen.Plan("Water", J(Doc)).Report();

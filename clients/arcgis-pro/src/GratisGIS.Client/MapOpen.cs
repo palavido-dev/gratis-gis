@@ -8,14 +8,20 @@ namespace GratisGIS.Client;
 /// <param name="GroupId">The id of the group entry the layer sits in, or null.</param>
 public sealed record OpenLayer(string Title, string ItemId, string? LayerKey, bool Visible, double Opacity, string? Group, string? GroupId = null, bool GroupVisible = true, LayerLook? Look = null, LayerColors? Colors = null);
 
+/// <summary>A group of the portal map. <paramref name="ParentId"/> is the group that holds it, or null at the top.</summary>
+public sealed record OpenGroup(string Id, string Title, bool Visible, string? ParentId);
+
 /// <summary>A layer of the portal map that is not opened, with the reason in plain words.</summary>
 public sealed record SkippedLayer(string Title, string Reason);
 
 /// <summary>The camera of the portal map: where it looks and the Pro scale for its zoom.</summary>
 public sealed record OpenView(double Longitude, double Latitude, double Scale);
 
-public sealed record MapOpenPlan(string Title, IReadOnlyList<OpenLayer> Layers, IReadOnlyList<SkippedLayer> Skipped, OpenView? View, IReadOnlyList<string>? LostList = null, IReadOnlyList<SkippedLayer>? NotAppliedList = null)
+public sealed record MapOpenPlan(string Title, IReadOnlyList<OpenLayer> Layers, IReadOnlyList<SkippedLayer> Skipped, OpenView? View, IReadOnlyList<string>? LostList = null, IReadOnlyList<SkippedLayer>? NotAppliedList = null, IReadOnlyList<OpenGroup>? GroupList = null)
 {
+    /// <summary>Every group of the portal map, so a group inside a group opens inside it.</summary>
+    public IReadOnlyList<OpenGroup> Groups => GroupList ?? Array.Empty<OpenGroup>();
+
     /// <summary>Things on a layer that could not be copied to Pro (a filter whose test Pro cannot say). Each is named with its reason, never dropped silently.</summary>
     public IReadOnlyList<SkippedLayer> NotApplied => NotAppliedList ?? Array.Empty<SkippedLayer>();
 
@@ -89,10 +95,12 @@ public static class MapOpen
         if (hasList)
             foreach (var e in list.EnumerateArray())
             {
-                if (e.ValueKind != JsonValueKind.Object || Source(e) is not { } src) continue;
+                if (e.ValueKind != JsonValueKind.Object) continue;
+                var name = Str(e, "title") ?? "Layer";
+                // A layer with no source is still a layer of the map: it is named as not opened, never dropped without a word.
+                if (Source(e) is not { } src) { skipped.Add(new SkippedLayer(name, "The map does not say where this layer comes from.")); continue; }
                 var kind = Str(src, "kind");
                 if (kind == "group") continue;
-                var name = Str(e, "title") ?? "Layer";
                 if (kind != "data-layer")
                 {
                     skipped.Add(new SkippedLayer(name, kind switch
@@ -123,7 +131,12 @@ public static class MapOpen
             var lng = c[0].GetDouble(); var lat = c[1].GetDouble();
             view = new OpenView(lng, lat, ScaleForZoom(z.GetDouble(), lat));
         }
-        return new MapOpenPlan(title, layers, skipped, view, LostFor(data));
+        var groupList = groupEntries.Select(g =>
+        {
+            var parent = Str(g.Value, "groupId");
+            return new OpenGroup(g.Key, groups[g.Key].Title, groups[g.Key].Visible, parent is not null && parent != g.Key && groups.ContainsKey(parent) ? parent : null);
+        }).ToList();
+        return new MapOpenPlan(title, layers, skipped, view, LostFor(data), null, groupList);
     }
 
     /// <summary>The groups a layer sits in, its own group first and then the group that holds that one. Stops on a cycle or an unknown group.</summary>
