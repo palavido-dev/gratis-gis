@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { ForbiddenException, Logger } from '@nestjs/common';
+import { ForbiddenException } from '@nestjs/common';
 import type { Request } from 'express';
 import { mkdtemp, readdir, rm, stat, statfs } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -39,8 +39,6 @@ import {
  * filling the disk with uploads that were never going to be used.
  */
 
-const log = new Logger('IngestUpload');
-
 /** Uploads one user may be sending at once. */
 const MAX_RECEIVING_PER_USER = 2;
 
@@ -78,7 +76,6 @@ export async function admitUpload(
   }
   const userKey = user?.id ?? 'anonymous';
   if ((receivingPerUser.get(userKey) ?? 0) >= MAX_RECEIVING_PER_USER) {
-    log.warn(`Upload refused: ${receivingPerUser.get(userKey)} of ${MAX_RECEIVING_PER_USER} already arriving for this person`);
     throw new IngestBusyException();
   }
   const declared = Number(req.headers['content-length'] ?? '');

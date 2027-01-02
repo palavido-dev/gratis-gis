@@ -66,7 +66,6 @@ import {
   discardDiskUpload,
   takeContainedDiskUpload,
 } from './ingest-disk-path.js';
-import { abortWhenCallerLeaves, withIngestDeadline } from './ingest-deadline.js';
 import {
   acquireIngestSlot,
   assertIngestDiskRoomAt,
@@ -232,14 +231,9 @@ export class IngestController {
       const contained = takeContainedDiskUpload(req);
       let release: (() => void) | undefined;
       try {
-        release = acquireIngestSlot(user.id, 'probe');
-        return await withIngestDeadline(
-          (async () => {
-            await assertIngestDiskRoomAt(contained.directory, file.size);
-            return this.ingest.probeFileFromPath(contained.filePath);
-          })(),
-          { signal: abortWhenCallerLeaves(req), what: 'Probe of an upload' },
-        );
+        release = acquireIngestSlot(user.id);
+        await assertIngestDiskRoomAt(contained.directory, file.size);
+        return await this.ingest.probeFileFromPath(contained.filePath);
       } finally {
         release?.();
         await rm(contained.directory, { recursive: true, force: true }).catch(
@@ -290,13 +284,11 @@ export class IngestController {
       const contained = takeContainedDiskUpload(req);
       let release: (() => void) | undefined;
       try {
-        release = acquireIngestSlot(user.id, 'to-geojson');
-        return await withIngestDeadline(
-          (async () => {
-            await assertIngestDiskRoomAt(contained.directory, file.size);
-            return this.ingest.fileToGeoJsonFromPath(contained.filePath, file.originalname);
-          })(),
-          { signal: abortWhenCallerLeaves(req), what: 'Conversion of an upload to GeoJSON' },
+        release = acquireIngestSlot(user.id);
+        await assertIngestDiskRoomAt(contained.directory, file.size);
+        return await this.ingest.fileToGeoJsonFromPath(
+          contained.filePath,
+          file.originalname,
         );
       } finally {
         release?.();
@@ -342,23 +334,17 @@ export class IngestController {
       const contained = takeContainedDiskUpload(req);
       let release: (() => void) | undefined;
       try {
-        release = acquireIngestSlot(user.id, 'stage');
-        // Everything done while the slot is held is bounded, not only the probe: a step that never answers
-        // (a disk, the database) must not keep the slot until the process restarts.
-        const signal = abortWhenCallerLeaves(req);
-        return await withIngestDeadline(
-          (async () => {
-            await assertIngestDiskRoomAt(contained.directory, file.size);
-            const staged = await this.staging.stageFromPath({
-              filePath: contained.filePath,
-              originalName: file.originalname,
-              ownerId: user.id,
-            });
-            await rm(contained.directory, { recursive: true, force: true }).catch(() => {});
-            return this.reserveAndProbe(user, staged);
-          })(),
-          { signal, what: 'Staging of an upload' },
+        release = acquireIngestSlot(user.id);
+        await assertIngestDiskRoomAt(contained.directory, file.size);
+        const staged = await this.staging.stageFromPath({
+          filePath: contained.filePath,
+          originalName: file.originalname,
+          ownerId: user.id,
+        });
+        await rm(contained.directory, { recursive: true, force: true }).catch(
+          () => {},
         );
+        return await this.reserveAndProbe(user, staged);
       } finally {
         release?.();
         await rm(contained.directory, { recursive: true, force: true }).catch(
@@ -420,15 +406,10 @@ export class IngestController {
     const claims = uploads.claimsFor(user.id, body.handle);
     let release: (() => void) | undefined;
     try {
-      release = acquireIngestSlot(user.id, 'upload-complete');
-      return await withIngestDeadline(
-        (async () => {
-          await assertIngestDiskRoomAt(stagingDiskPath(), claims.size);
-          const staged = await uploads.completeToStaging(claims);
-          return this.reserveAndProbe(user, staged);
-        })(),
-        { what: 'Completion of a resumable upload' },
-      );
+      release = acquireIngestSlot(user.id);
+      await assertIngestDiskRoomAt(stagingDiskPath(), claims.size);
+      const staged = await uploads.completeToStaging(claims);
+      return await this.reserveAndProbe(user, staged);
     } finally {
       release?.();
     }
@@ -494,7 +475,7 @@ export class IngestController {
       // field clients reference.
       assertNotV3DataLayer(item);
 
-      release = acquireIngestSlot(user.id, 'ingest-into-layer');
+      release = acquireIngestSlot(user.id);
       await assertIngestDiskRoomAt(contained.directory, file.size);
       const { geojson, fields, driver, sourceSrs } =
         await this.ingest.fileToGeoJsonFromPath(
@@ -748,7 +729,7 @@ export class IngestController {
       // Same per-user and global slot the other four upload routes take.
       // This route streams for minutes over a file up to 1 GB, so it is
       // the one that most needs the cap. Released in the finally below.
-      releaseSlot = acquireIngestSlot(user.id, 'import-layer');
+      releaseSlot = acquireIngestSlot(user.id);
       if (stagingId) {
         const staged = await this.staging.getStaging(stagingId, user.id);
         sourcePath = staged.filePath;
