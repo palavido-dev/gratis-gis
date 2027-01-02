@@ -88,7 +88,7 @@ public sealed class FileCheck
         }
         catch (OperationCanceledException)
         {
-            return new FileCheckOutcome(null, "it was cancelled.");
+            return new FileCheckOutcome(null, "it was canceled.");
         }
         catch (Exception e)
         {

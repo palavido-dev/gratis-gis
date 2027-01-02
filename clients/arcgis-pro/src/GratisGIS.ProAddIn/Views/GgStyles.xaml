@@ -1,8 +1,8 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <!-- Shared styles for the add-in's panes and dialogs. Colours come from the Gg.* brushes that Theme.Palette() adds. -->
+  <!-- Shared styles for the add-in's panes and dialogs. Colors come from the Gg.* brushes that Theme.Palette() adds. -->
 
-  <!-- A disabled button gets its own flat fill, border and label colours instead of fading the whole button: fading made dark labels on a dark pane unreadable. -->
+  <!-- A disabled button gets its own flat fill, border and label colors instead of fading the whole button: fading made dark labels on a dark pane unreadable. -->
   <ControlTemplate x:Key="Gg.ButtonTemplate" TargetType="Button">
     <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="2">
       <ContentPresenter x:Name="c" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}" />

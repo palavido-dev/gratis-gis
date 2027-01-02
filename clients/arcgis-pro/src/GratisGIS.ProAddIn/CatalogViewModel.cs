@@ -126,7 +126,7 @@ internal sealed class CatalogViewModel : DockPane
         Status = $"Looking up what uses {row.Item.Title}...";
         var report = await new UsageApi(client).GetAsync(row.Item.Id, row.Item.IsMap, ct);
         Status = "";
-        ArcGIS.Desktop.Framework.Dialogs.MessageBox.Show(report.Describe(row.Item.Title, row.Item.IsMap), "What uses this");
+        UsageWindow.Show(report, row.Item, Session.PortalUrl);
     }
 
     private async Task ShareSelectedAsync()
@@ -175,7 +175,7 @@ internal sealed class CatalogViewModel : DockPane
         Busy = true;
         ErrorText = "";
         try { await work(_cts.Token); }
-        catch (OperationCanceledException) { Status = "Cancelled."; }
+        catch (OperationCanceledException) { Status = "Canceled."; }
         catch (PortalException ex) { ErrorText = ex.Message; Status = ""; if (ex.ClientNotAllowed) KeyOptionOpen = true; }
         catch (Exception ex) { ErrorText = CatalogHints.ExplainAddFailure(ex.Message, Session.Username) ?? "Something went wrong: " + ex.Message; Status = ""; }
         finally { Busy = false; _searching = false; Recount(); }
@@ -298,7 +298,7 @@ internal sealed class CatalogViewModel : DockPane
                 if (!CanOpen(made))
                 {
                     foreach (var c in created) { try { map.RemoveLayer(c); } catch (Exception) { /* already gone */ } }
-                    throw new PortalException($"Pro could not open \"{name}\", most likely because the sign-in box was cancelled or refused. Nothing was added to the map. Try again and sign in with your user name and a personal API key.");
+                    throw new PortalException($"Pro could not open \"{name}\", most likely because the sign-in box was canceled or refused. Nothing was added to the map. Try again and sign in with your user name and a personal API key.");
                 }
             }
         });

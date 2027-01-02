@@ -85,7 +85,7 @@ public static class CopyScreen
         PortalException { TimedOut: true } => new(MessageKind.Warning, "The portal did not answer in time. Your SDE data was not touched.", "Check your connection and try again."),
         PortalException { StatusCode: 401 or 403 } e => new(MessageKind.Error, e.Message, "Sign in again, or ask for the right to change this layer."),
         PortalException e => new(MessageKind.Error, e.Message, "Try again. If it keeps happening, tell whoever runs the portal."),
-        OperationCanceledException => new(MessageKind.Info, "Cancelled."),
+        OperationCanceledException => new(MessageKind.Info, "Canceled."),
         _ => new(MessageKind.Error, $"Something unexpected stopped the copy: {ex.Message}", "Your SDE data was not changed. Try again, and tell us if it comes back."),
     };
 }

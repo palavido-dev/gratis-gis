@@ -101,17 +101,18 @@ internal sealed record PublishChoices(string Title, string Access, bool OnlySele
 /// The publish window: title, who can see it, what to publish (when something is selected), progress.
 /// <paramref name="warning"/> is a spot above the form for a notice such as "a similar layer already exists".
 /// </summary>
+/// <summary>What an update will do to the portal map, worked out before the window opens.</summary>
+internal sealed record UpdatePreview(IReadOnlyList<string> Added, int KeptCount, string? CollectionWarning, int CollectionCount);
+
 internal static class PublishDialog
 {
     public static Task RunAsync(string heading, string note, string defaultTitle, int selectedCount,
         Func<PublishChoices, IProgress<(double, string)>, CancellationToken, Task> publish, FrameworkElement? warning = null, IReadOnlyList<ReuseOffer>? offers = null,
-        IReadOnlyList<(int PlanIndex, string Name)>? uploads = null, int portalLayers = 0, IReadOnlyList<GroupSummary>? groups = null, string? groupsNote = null, bool updating = false)
+        IReadOnlyList<(int PlanIndex, string Name)>? uploads = null, int portalLayers = 0, IReadOnlyList<GroupSummary>? groups = null, string? groupsNote = null, UpdatePreview? update = null)
     {
-        var win = new ProWindow { Title = heading.StartsWith("Publish map", StringComparison.Ordinal) ? "Publish map to GratisGIS" : "Publish layer to GratisGIS", Width = 440, SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = FrameworkApplication.Current.MainWindow };
-        win.Resources.MergedDictionaries.Add(Theme.Palette());
-        win.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/GratisGIS.ProAddIn;component/Views/GgStyles.xaml", UriKind.Relative) });
+        var updating = update is not null;
+        var win = GgUi.Window(updating ? "Update map" : heading.StartsWith("Publish map", StringComparison.Ordinal) ? "Publish map to GratisGIS" : "Publish layer to GratisGIS", 440);
         Brush B(string key) => (Brush)win.FindResource("Gg." + key);
-        win.Background = B("Bg");
 
         TextBlock Label(string text) => new() { Text = text, Foreground = B("Text2"), FontSize = 11, Margin = new Thickness(0, 10, 0, 3) };
         RadioButton Radio(string text, string group, bool on) => new() { Content = text, GroupName = group, IsChecked = on };
@@ -157,7 +158,7 @@ internal static class PublishDialog
         }
         var bar = new ProgressBar { Minimum = 0, Maximum = 100, Margin = new Thickness(0, 12, 0, 4) };
         var msg = new TextBlock { TextWrapping = TextWrapping.Wrap, MinHeight = 18, Foreground = B("Text2") };
-        var go = new WpfButton { Content = "Publish", Style = (Style)win.FindResource("Gg.PrimaryButton"), IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
+        var go = new WpfButton { Content = updating ? "Update map" : "Publish", Style = (Style)win.FindResource("Gg.PrimaryButton"), IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
         var cancel = new WpfButton { Content = "Cancel" };
 
         // Publish stays off until there is a title: an empty title would start an export that can only fail at the end.
@@ -165,16 +166,26 @@ internal static class PublishDialog
         void Refresh()
         {
             var has = title.Text.Trim().Length > 0;
-            go.IsEnabled = has && !working;
+            go.IsEnabled = (has || updating) && !working && (update is null || update.Added.Count > 0);
+            if (updating) return;
             if (!working && !has) { msg.Foreground = B("Text2"); msg.Text = "Type a title to publish."; }
             else if (!working && msg.Text == "Type a title to publish.") msg.Text = "";
         }
         title.TextChanged += (_, _) => Refresh();
 
         var form = new StackPanel { Margin = new Thickness(16, 6, 16, 12) };
-        form.Children.Add(new TextBlock { Text = heading, FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 4, 0, 4), TextWrapping = TextWrapping.Wrap });
+        form.Children.Add(GgUi.Heading(heading));
         if (warning is not null) { warning.Margin = new Thickness(0, 6, 0, 0); form.Children.Add(warning); }
-        if (note.Length > 0) form.Children.Add(new TextBlock { Text = note, TextWrapping = TextWrapping.Wrap, Foreground = B("Text2"), Margin = new Thickness(0, 6, 0, 0) });
+        if (update is not null)
+        {
+            // What will happen to this map, and nothing about the rules.
+            form.Children.Add(GgUi.Line(update.Added.Count == 0 ? "Nothing new to add" : $"Adds {update.Added.Count} layer{(update.Added.Count == 1 ? "" : "s")}: {string.Join(", ", update.Added.Take(6))}{(update.Added.Count > 6 ? $" and {update.Added.Count - 6} more" : "")}", false, 8));
+            if (update.KeptCount > 0) form.Children.Add(GgUi.Line($"{update.KeptCount} layer{(update.KeptCount == 1 ? " stays" : "s stay")} as {(update.KeptCount == 1 ? "it is" : "they are")}", true, 2));
+            form.Children.Add(GgUi.Line("Styling on the portal won't change.", true, 2));
+            if (update.CollectionWarning is { Length: > 0 } cw) form.Children.Add(GgUi.Banner(Tone.Warn, cw));
+            if (note.Length > 0) form.Children.Add(GgUi.Details(note));
+        }
+        else if (note.Length > 0) form.Children.Add(GgUi.Line(note, true, 6));
         if (!updating)
         {
             form.Children.Add(Label("Title")); form.Children.Add(title);
@@ -192,20 +203,13 @@ internal static class PublishDialog
             form.Children.Add(Label("What to publish"));
             wholeLayer.Content = "The whole layer";
             form.Children.Add(wholeLayer); form.Children.Add(onlySelected);
-            form.Children.Add(new TextBlock
-            {
-                Text = "The whole layer keeps the portal copy complete, so it can be the one shared layer. A selection makes a partial layer.",
-                TextWrapping = TextWrapping.Wrap, Foreground = B("Text2"), FontSize = 11, Margin = new Thickness(0, 4, 0, 0),
-            });
+            form.Children.Add(GgUi.Details("The whole layer keeps the portal copy complete, so it can be the one shared layer. A selection makes a partial layer.", "Details", 4));
         }
         if (offers is { Count: > 0 })
         {
             form.Children.Add(Label("Already on the portal"));
-            form.Children.Add(new TextBlock
-            {
-                Text = "These layers were published before. Using one points the map at it and uploads nothing. A portal copy is as of the day it was published: later edits in the database are not in it. The database itself is never changed either way.",
-                TextWrapping = TextWrapping.Wrap, Foreground = B("Text2"), FontSize = 11, Margin = new Thickness(0, 0, 0, 4),
-            });
+            form.Children.Add(GgUi.Line("Use the copy on the portal, or upload a new one.", true, 0));
+            form.Children.Add(GgUi.Details("Using a copy points the map at it and uploads nothing. A portal copy is as of the day it was published: later edits in the database are not in it. The database itself is never changed either way.", "Details", 2));
             for (var i = 0; i < offers.Count; i++)
             {
                 form.Children.Add(new TextBlock { Text = offers[i].LayerName, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 6, 0, 0) });
@@ -215,11 +219,7 @@ internal static class PublishDialog
         if (uploadBoxes.Count > 0)
         {
             form.Children.Add(Label("Layers only on this computer"));
-            form.Children.Add(new TextBlock
-            {
-                Text = "These layers are not on the portal yet and will be uploaded. Each one keeps the name it has in the Contents pane. Untick a layer to leave it out of the map.",
-                TextWrapping = TextWrapping.Wrap, Foreground = B("Text2"), FontSize = 11, Margin = new Thickness(0, 0, 0, 4),
-            });
+            form.Children.Add(GgUi.Line("These will be uploaded. Untick a layer to leave it out of the map.", true, 0));
             foreach (var (_, box) in uploadBoxes) form.Children.Add(box);
         }
         form.Children.Add(bar); form.Children.Add(msg);
@@ -239,13 +239,13 @@ internal static class PublishDialog
         var closed = false;
         win.Closed += (_, _) => { closed = true; cts.Cancel(); };
         // Cancel stops the work when it is running; otherwise it just closes.
-        cancel.Click += (_, _) => { if (running) { cts.Cancel(); cancel.IsEnabled = false; msg.Text = "Cancelling..."; } else win.Close(); };
+        cancel.Click += (_, _) => { if (running) { cts.Cancel(); cancel.IsEnabled = false; msg.Text = "Canceling..."; } else win.Close(); };
         go.Click += async (_, _) =>
         {
             void Lock(bool on)
             {
                 working = !on;
-                go.IsEnabled = on && title.Text.Trim().Length > 0;
+                go.IsEnabled = on && (updating || title.Text.Trim().Length > 0) && (update is null || update.Added.Count > 0);
                 title.IsEnabled = wholeLayer.IsEnabled = onlySelected.IsEnabled = on;
                 foreach (var (_, box) in uploadBoxes) box.IsEnabled = on;
                 foreach (var box in reuseBoxes) box.IsEnabled = on;
@@ -301,9 +301,9 @@ internal sealed class PublishLayerButton : ProButton
         try
         {
             var session = GratisModule.Current.Session;
-            if (session.Client is null) { CatalogViewModel.Show(); ProMessageBox.Show("Sign in to your GratisGIS portal first, in the GratisGIS Catalog pane."); return; }
+            if (session.Client is null) { CatalogViewModel.Show(); GgUi.Tell("Sign in first", "Use the GratisGIS Catalog pane."); return; }
             var layer = MapView.Active?.GetSelectedLayers().OfType<FeatureLayer>().FirstOrDefault();
-            if (layer is null) { ProMessageBox.Show("Select a feature layer in the Contents pane first."); return; }
+            if (layer is null) { GgUi.Tell("Select a layer first", "Pick a feature layer in the Contents pane."); return; }
 
             var selected = await LayerExport.SelectedCountAsync(layer);
             var filter = await LayerExport.DefinitionQueryAsync(layer);
@@ -314,12 +314,14 @@ internal sealed class PublishLayerButton : ProButton
             var identity = await LayerExport.SourceIdentityAsync(layer);
             var sources = new SourceApi(session.Client);
             var found = identity is null ? Array.Empty<SourceMatch>() : (await sources.FindAsync(identity)).ToArray();
-            FrameworkElement? warning = found.Length == 0 ? null : new TextBlock
+            FrameworkElement? warning = null;
+            if (found.Length > 0)
             {
-                Text = "This layer is already on the portal: " + string.Join("; ", found.Take(3).Select(m => m.Describe())) +
-                       ". Publishing again makes another copy that will not follow edits to those. To use an existing layer, cancel and add it from the catalog instead.",
-                TextWrapping = TextWrapping.Wrap, FontWeight = FontWeights.SemiBold,
-            };
+                var stack = new StackPanel();
+                stack.Children.Add(GgUi.Banner(Tone.Warn, "This layer is already on the portal. Publishing again makes another copy.", 0));
+                stack.Children.Add(GgUi.Details(string.Join("; ", found.Take(3).Select(m => m.Describe())) + ". The new copy will not follow edits to those. To use an existing layer, cancel and add it from the catalog instead.", "Details", 6));
+                warning = stack;
+            }
             var (myGroups, groupsNote) = await PublishGroups.LoadAsync(session.Client);
             await PublishDialog.RunAsync($"Publish \"{layer.Name}\"", note, layer.Name, selected, async (choice, progress, ct) =>
             {
@@ -333,12 +335,14 @@ internal sealed class PublishLayerButton : ProButton
                     if (identity is not null && !choice.OnlySelected) await sources.TrySetAsync(outcome.ItemId, identity, ct);
                     var shared = await new SharingApi(session.Client!).ShareNewAsync(outcome.ItemId, false, choice.GroupIds, PublishGroups.Names(myGroups), ct);
                     progress.Report((100, "Published."));
-                    ProMessageBox.Show($"\"{outcome.Title}\" is on the portal." + (shared.Count > 0 ? "\n\n" + string.Join("\n", shared) : "") + (restoreNotes.Count > 0 ? "\n\n" + string.Join("\n", restoreNotes) : ""), "GratisGIS");
+                    var extra = shared.Concat(restoreNotes).ToList();
+                    if (extra.Count == 0) GgUi.Notify("Published", $"\"{outcome.Title}\" is on the portal.");
+                    else GgUi.Tell($"\"{outcome.Title}\" is on the portal", "Some things need a look.", string.Join("\n", extra));
                 }
                 finally { try { File.Delete(file); } catch (IOException) { } }
             }, warning, null, null, 0, myGroups, groupsNote);
         }
-        catch (Exception ex) { ProMessageBox.Show("Could not publish: " + ex.Message, "GratisGIS"); }
+        catch (Exception ex) { GgUi.Tell("Could not publish", ex.Message); }
     }
 }
 
@@ -347,23 +351,23 @@ internal sealed class PublishMapButton : ProButton
     protected override async void OnClick()
     {
         try { await RunAsync(); }
-        catch (Exception ex) { ProMessageBox.Show("Could not publish the map: " + ex.Message, "GratisGIS"); }
+        catch (Exception ex) { GgUi.Tell("Could not publish the map", ex.Message); }
     }
 
     /// <summary>Updates a map that is already on the portal from the map open in Pro. Nothing about it is rebuilt: see <see cref="MapUpdate"/>.</summary>
     internal static async Task UpdateAsync(ItemSummary target)
     {
         try { await RunAsync(target); }
-        catch (Exception ex) { ProMessageBox.Show("Could not update the map: " + ex.Message, "GratisGIS"); }
+        catch (Exception ex) { GgUi.Tell("Could not update the map", ex.Message); }
     }
 
     private static async Task RunAsync(ItemSummary? update = null)
     {
         var session = GratisModule.Current.Session;
-        if (session.Client is null || session.PortalUrl is null) { CatalogViewModel.Show(); ProMessageBox.Show("Sign in to your GratisGIS portal first, in the GratisGIS Catalog pane."); return; }
+        if (session.Client is null || session.PortalUrl is null) { CatalogViewModel.Show(); GgUi.Tell("Sign in first", "Use the GratisGIS Catalog pane."); return; }
         var portal = session.PortalUrl;
         var view = MapView.Active;
-        if (view is null) { ProMessageBox.Show("Open a map first."); return; }
+        if (view is null) { GgUi.Tell("Open a map first"); return; }
 
         // GetLayersAsFlattenedList is top of the Contents pane first, which is the portal's order too.
         var layers = await QueuedTask.Run(() => view.Map.GetLayersAsFlattenedList().OfType<FeatureLayer>().ToList());
@@ -384,7 +388,7 @@ internal sealed class PublishMapButton : ProButton
             plan[i] = (p.Layer, p.Source, p.Identity, answers[k]);
         }
         var offers = plan.Where(p => p.Found.Count > 0).Select(p => new ReuseOffer(p.Layer.Name, p.Found, SourceMatch.DefaultChoice(p.Found))).ToList();
-        if (plan.Count == 0) { ProMessageBox.Show("This map has no feature layers to publish."); return; }
+        if (plan.Count == 0) { GgUi.Tell("Nothing to publish", "This map has no feature layers."); return; }
         var filtered = new List<string>();
         foreach (var (l, src, _, _) in plan) if (src is null && (await LayerExport.DefinitionQueryAsync(l)).Length > 0) filtered.Add(l.Name);
         var note = (filtered.Count > 0 ? $"{string.Join(", ", filtered)} {(filtered.Count == 1 ? "has a filter" : "have filters")} on {(filtered.Count == 1 ? "it" : "them")}, so only matching features are published. " : "");
@@ -393,9 +397,34 @@ internal sealed class PublishMapButton : ProButton
         IReadOnlyList<GroupSummary> myGroups = Array.Empty<GroupSummary>();
         string? groupsNote = null;
         if (update is null) (myGroups, groupsNote) = await PublishGroups.LoadAsync(session.Client);
+        UpdatePreview? preview = null;
         if (update is not null)
-            note = ($"This updates \"{update.Title}\" on the portal with the layers of this Pro map. Layers that are on both stay exactly as they are on the portal, including their styling, pop-ups and field marks. New layers are added at the top. Nothing is taken out, and what Pro cannot see is not touched. " + note).Trim();
-        await PublishDialog.RunAsync(update is null ? $"Publish map \"{view.Map.Name}\"" : $"Update \"{update.Title}\"", note, update?.Title ?? view.Map.Name, 0, async (choice, progress, ct) =>
+        {
+            // What the update will do, asked BEFORE the window opens, so the window shows the change and not the rules.
+            var mapApi = new MapUpdateApi(session.Client);
+            var stored = await mapApi.ReadAsync(update.Id);
+            var found0 = await new UsageApi(session.Client).CollectionUseAsync(update.Id);
+            if (!found0.Known) throw new PortalException("Data collections that use this map could not be checked" + (found0.Why is { Length: > 0 } w0 ? " (" + w0 + ")" : "") + ", so nothing was changed.");
+            var itemsApi = new ItemsApi(session.Client);
+            var onPortal = new List<MapBuilder.MapLayer>();
+            var toUpload = new List<string>();
+            foreach (var (pl, psrc, _, _) in plan)
+            {
+                if (psrc is not { } k) { toUpload.Add(pl.Name); continue; }
+                var detail0 = await itemsApi.GetAsync(k.ItemId);
+                var itemTitle0 = detail0.TryGetProperty("title", out var tt0) && tt0.GetString() is { } ts0 ? ts0 : "";
+                var numbering0 = await LayerNumbering.FetchAsync(session.Client, k.ItemId, itemTitle0, default);
+                var key0 = LayerNumbering.Resolve(numbering0, k.LayerIndex, detail0) ?? throw new PortalException(LayerNumbering.NotFoundMessage(pl.Name, numbering0));
+                onPortal.Add(new MapBuilder.MapLayer(pl.Name, k.ItemId, key0, true, 1.0, GratisGIS.Client.Style.StyleReport.TranslateSafely(null, 0)));
+            }
+            var dry = MapUpdate.Plan(stored.Data, onPortal, 0, 0, 0);
+            var added0 = dry.Added.Concat(toUpload).ToList();
+            // New layers are added with editing switched off, so collectors cannot edit them until it is turned on in the portal map.
+            var collectionLine = found0.Count == 0 || added0.Count == 0 ? null
+                : $"{found0.Count} data collection{(found0.Count == 1 ? "" : "s")} follow{(found0.Count == 1 ? "s" : "")} this map. Crews can't collect on new layers until you turn editing on for them in the portal map.";
+            preview = new UpdatePreview(added0, dry.Kept.Count, collectionLine, found0.Count);
+        }
+        await PublishDialog.RunAsync(update is null ? $"Publish map \"{view.Map.Name}\"" : update.Title, note, update?.Title ?? view.Map.Name, 0, async (choice, progress, ct) =>
         {
             var (title, access) = (choice.Title, choice.Access);
             var api = new ItemsApi(session.Client!);
@@ -407,9 +436,9 @@ internal sealed class PublishMapButton : ProButton
                 storedMap = await new MapUpdateApi(session.Client!).ReadAsync(update.Id, ct);
                 var use = await new UsageApi(session.Client!).CollectionUseAsync(update.Id, ct);
                 if (!use.Known) throw new PortalException("Data collections that use this map could not be checked" + (use.Why is { Length: > 0 } w ? " (" + w + ")" : "") + ", so nothing was changed.");
-                if (use.Count > 0 && ProMessageBox.Show(
-                        $"{use.Count} data collection{(use.Count == 1 ? "" : "s")} follow{(use.Count == 1 ? "s" : "")} this map: {string.Join(", ", use.Titles)}{(use.Count > use.Titles.Count ? " and more" : "")}.\n\nLayers already on the map keep their field marks. New layers are added without one. Update the map?",
-                        "GratisGIS", MessageBoxButton.YesNo) != MessageBoxResult.Yes)
+                // The window already said how many collections follow the map. Only a change since then is asked again.
+                if (use.Count > (preview?.CollectionCount ?? 0) && !GgUi.Ask("Update the map?", $"{use.Count} data collection{(use.Count == 1 ? "" : "s")} now follow{(use.Count == 1 ? "s" : "")} this map.",
+                        $"{string.Join(", ", use.Titles)}{(use.Count > use.Titles.Count ? " and more" : "")}. Crews can't collect on new layers until you turn editing on for them in the portal map.", "Update map", "Cancel"))
                     throw new OperationCanceledException();
                 access = update.Access;
             }
@@ -438,7 +467,8 @@ internal sealed class PublishMapButton : ProButton
                     try { closed = await new SharingApi(session.Client!).ClosedToGroupAsync(existing, gid, ct); }
                     catch (PortalException ex) { throw new PortalException($"Could not check whether {gname} can open the layers already on the portal ({ex.Message}), so nothing was published."); }
                     if (closed.Count == 0) continue;
-                    if (ProMessageBox.Show(SharingApi.ExistingLayerQuestion(gname, closed), "GratisGIS", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes)
+                    var ask = SharingApi.ExistingLayerAsk(gname, closed);
+                    if (GgUi.Ask(ask.Heading, ask.Line, ask.Details, ask.Yes, ask.No))
                         shareExistingFor.Add(gid);
                 }
             }
@@ -553,7 +583,9 @@ internal sealed class PublishMapButton : ProButton
                     if (left.Count > 0) notes.Add($"On the portal map but not in this Pro map, so left in place: {string.Join(", ", left.Take(8).Select(l => l.Title))}{(left.Count > 8 ? $" and {left.Count - 8} more" : "")}.");
                     notes.Add("Styling on the portal was kept for every layer that was already there. Restyling in Pro does not change it.");
                     progress.Report((100, "Updated."));
-                    PublishReportWindow.Show($"\"{storedMap.Title}\" was updated on the portal.", storedMap.Title, styled, reused, notes, uploaded);
+                    // Only the layers that were added were styled now. The others keep the look they have on the portal, so they are not described here.
+                    var addedNow = styled.Where(x => plan.Added.Contains(x.Layer)).ToList();
+                    PublishReportWindow.Show($"\"{storedMap.Title}\" was updated.", storedMap.Title, addedNow, Array.Empty<string>(), notes, uploaded);
                     return;
                 }
                 progress.Report((90, "Creating the map"));
@@ -573,64 +605,69 @@ internal sealed class PublishMapButton : ProButton
                     try { await api.DeleteAsync(id, CancellationToken.None); } catch (PortalException) { /* the portal trash keeps it */ }
                 throw;
             }
-        }, null, offers, plan.Select((p, i) => (p, i)).Where(x => x.p.Source is null).Select(x => (x.i, x.p.Layer.Name)).ToList(), plan.Count(p => p.Source is not null), myGroups, groupsNote, update is not null);
+        }, null, offers, plan.Select((p, i) => (p, i)).Where(x => x.p.Source is null).Select(x => (x.i, x.p.Layer.Name)).ToList(), plan.Count(p => p.Source is not null), myGroups, groupsNote, preview);
     }
 }
 
 /// <summary>
-/// What a map publish tells the person: a short summary on top, the details in a scrolling area (a big map can have
-/// many lines), and a button that saves the whole report as a text file.
+/// What a map publish tells the person. When it all worked, Pro's own notification says so in a line. When something needs a look
+/// (a layer whose look did not come across, or a step that was not done) a small window opens: heading, one line, the details behind
+/// a link, and a button that saves the whole report as a text file.
 /// </summary>
 internal static class PublishReportWindow
 {
+    /// <summary>The lines an update always writes about what it did. They are in the report, and do not need a window by themselves.</summary>
+    private static bool Informational(string n) =>
+        n.StartsWith("Kept as they are", StringComparison.Ordinal) || n.StartsWith("Added at the top", StringComparison.Ordinal) || n.StartsWith("Nothing in the layer list", StringComparison.Ordinal)
+        || n.StartsWith("Styling on the portal was kept", StringComparison.Ordinal) || n.StartsWith("New layers (", StringComparison.Ordinal) || n.StartsWith("On the portal map but not in this Pro map", StringComparison.Ordinal);
+
     public static void Show(string headline, string mapTitle, IReadOnlyCollection<(string Layer, GratisGIS.Client.Style.StyleTranslation Style)> layers,
         IReadOnlyCollection<string> reused, IReadOnlyCollection<string> notes, IReadOnlyCollection<string>? uploaded = null)
     {
-        var win = new ProWindow { Title = "Publish map report", Width = 560, Height = 440, MinHeight = 240, WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = FrameworkApplication.Current.MainWindow };
-        win.Resources.MergedDictionaries.Add(Theme.Palette());
-        win.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/GratisGIS.ProAddIn;component/Views/GgStyles.xaml", UriKind.Relative) });
-        win.Background = (Brush)win.FindResource("Gg.Bg");
-
         var summary = GratisGIS.Client.Style.StyleReport.Summarize(layers);
         var full = GratisGIS.Client.Style.StyleReport.FullReport(mapTitle, layers, reused, notes, uploaded);
-        var top = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
-        top.Children.Add(new TextBlock { Text = headline, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
-        top.Children.Add(new TextBlock { Text = "Symbols, labels and pop-ups: " + summary.Headline, Foreground = (Brush)win.FindResource("Gg.Text2"), Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap });
-        var reusedText = GratisGIS.Client.Style.StyleReport.ReusedNote(reused);
-        if (reusedText.Length > 0)
-            top.Children.Add(new TextBlock { Text = reusedText, Foreground = (Brush)win.FindResource("Gg.Text2"), Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap });
-        var uploadedText = GratisGIS.Client.Style.StyleReport.UploadedNote(uploaded ?? Array.Empty<string>());
-        if (uploadedText.Length > 0)
-            top.Children.Add(new TextBlock { Text = uploadedText, Foreground = (Brush)win.FindResource("Gg.Text2"), Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap });
+        var styleLine = layers.Count == 0 ? "" : "Symbols, labels and pop-ups: " + summary.Line;
+        var notDone = notes.Where(n => n.StartsWith("Not done", StringComparison.Ordinal)).ToList();
+        // Any note that is not part of the plain update summary is something the person should read (a reused copy, a layer left as it was, a restore warning).
+        var others = notes.Where(n => !n.StartsWith("Not done", StringComparison.Ordinal) && !Informational(n)).ToList();
+        if (summary.NeedsLook == 0 && notDone.Count == 0 && others.Count == 0)
+        {
+            GgUi.Notify("Map ready", headline + (styleLine.Length > 0 ? " " + styleLine : ""));
+            return;
+        }
+
+        var win = GgUi.Window("Publish report", 480);
+        var root = new StackPanel { Margin = new Thickness(20) };
+        root.Children.Add(GgUi.Heading(headline));
+        if (styleLine.Length > 0) root.Children.Add(GgUi.Line(styleLine, true, 6));
+        if (notDone.Count > 0) root.Children.Add(GgUi.Banner(Tone.Warn, notDone.Count == 1 ? notDone[0] : $"{notDone.Count} steps were not done. See the details."));
 
         var details = new TextBox
         {
-            Text = full, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, AcceptsReturn = true,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Text = full, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, AcceptsReturn = true, Height = 220,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 6, 0, 0),
         };
         System.Windows.Automation.AutomationProperties.SetName(details, "Publish report");
-        var save = new WpfButton { Content = "Save report", Margin = new Thickness(0, 0, 8, 0) };
+        var link = GgUi.Link("Details");
+        link.Margin = new Thickness(0, 10, 0, 0);
+        link.Click += (_, _) => details.Visibility = details.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        root.Children.Add(link);
+        root.Children.Add(details);
+
+        var save = GgUi.Secondary("Save report");
         save.Click += (_, _) =>
         {
             var dlg = new Microsoft.Win32.SaveFileDialog { FileName = "GratisGIS publish report.txt", Filter = "Text file (*.txt)|*.txt" };
             if (dlg.ShowDialog(win) == true)
             {
                 try { File.WriteAllText(dlg.FileName, full); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { ProMessageBox.Show("Could not save the report: " + ex.Message, "GratisGIS"); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { GgUi.Tell("Could not save the report", ex.Message); }
             }
         };
-        var ok = new WpfButton { Content = "OK", IsDefault = true, IsCancel = true, Style = (Style)win.FindResource("Gg.PrimaryButton") };
+        var ok = GgUi.Primary("OK");
+        ok.IsCancel = true;
         ok.Click += (_, _) => win.Close();
-        var buttons = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0) };
-        buttons.Children.Add(save);
-        buttons.Children.Add(ok);
-
-        var root = new DockPanel { Margin = new Thickness(16) };
-        DockPanel.SetDock(top, Dock.Top);
-        DockPanel.SetDock(buttons, Dock.Bottom);
-        root.Children.Add(top);
-        root.Children.Add(buttons);
-        root.Children.Add(details);
+        root.Children.Add(GgUi.Buttons(ok, save));
         win.Content = root;
         win.Show();
     }

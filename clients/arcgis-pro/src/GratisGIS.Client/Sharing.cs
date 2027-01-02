@@ -121,7 +121,7 @@ public sealed class SharingApi
         }
         if (!string.Equals(currentAccess, newAccess, StringComparison.OrdinalIgnoreCase))
         {
-            try { await new ItemsApi(_c).SetAccessAsync(itemId, newAccess, ct).ConfigureAwait(false); done.Add("Who can see it is now " + newAccess); }
+            try { await new ItemsApi(_c).SetAccessAsync(itemId, newAccess, ct).ConfigureAwait(false); done.Add("Visibility is now " + VisibilityName(newAccess)); }
             catch (PortalException ex) { failed.Add(("Change who can see it", ex.Message)); }
         }
         return new ShareResult(done, failed);
@@ -237,6 +237,20 @@ public sealed class SharingApi
             }
         }
         return closed;
+    }
+
+    /// <summary>The portal sharing page's own words for who can see an item.</summary>
+    public static string VisibilityName(string access) => access.ToLowerInvariant() switch { "private" => "Private", "org" or "organization" => "Your organization", "public" => "Public", var a => a };
+
+    /// <summary>The same question in three parts for the ask window: a heading, one line, and what a No does behind a Details link. The default answer is No.</summary>
+    public static (string Heading, string Line, string Details, string Yes, string No) ExistingLayerAsk(string groupName, IReadOnlyList<UnreadableLayer> layers)
+    {
+        var one = layers.Count == 1;
+        var names = string.Join(", ", layers.Take(5).Select(l => l.Title)) + (layers.Count > 5 ? $" and {layers.Count - 5} more" : "");
+        return ($"Share {(one ? "this layer" : $"{layers.Count} layers")} with {groupName}?",
+            $"People in {groupName} can't open {(one ? "it" : "them")} yet: {names}.",
+            $"If you don't share, {(one ? "it stays" : "they stay")} as {(one ? "it is" : "they are")} and the group sees the map without {(one ? "it" : "them")}.",
+            one ? "Share layer" : "Share layers", "Don't share");
     }
 
     /// <summary>The question asked for each group before layers that are already on the portal are opened to it. The default answer is No.</summary>

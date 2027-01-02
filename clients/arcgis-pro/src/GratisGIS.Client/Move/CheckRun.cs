@@ -71,7 +71,7 @@ public sealed class CheckRun
         }
         catch (OperationCanceledException)
         {
-            return Done(null, "it was cancelled.");
+            return Done(null, "it was canceled.");
         }
         catch (RowHashRefused e)
         {

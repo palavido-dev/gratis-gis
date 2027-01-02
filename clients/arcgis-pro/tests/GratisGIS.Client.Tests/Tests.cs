@@ -866,7 +866,7 @@ public class SharingTests
         Assert.Contains("Only the owner", res.Failed[0].Why);
         Assert.Contains("Shared with Roads", res.Done);
         Assert.Contains("Stopped sharing with Old", res.Done);
-        Assert.Contains("Who can see it is now org", res.Done);
+        Assert.Contains("Visibility is now Your organization", res.Done);
         Assert.Contains(h.Calls, c => c.Method == HttpMethod.Delete);
     }
 
@@ -1267,13 +1267,36 @@ public class MapOpenTests
     }
 
     [Fact]
-    public void The_report_always_says_what_was_not_brought_across()
+    public void The_report_names_what_opened_and_what_was_not_opened()
     {
         var r = MapOpen.Plan("Water", J(Doc)).Report();
         Assert.Contains("Opened \"Water\" with 3 layers.", r);
         Assert.Contains("Aerial: Image layers are not opened in Pro yet.", r);
-        Assert.Contains("Not brought across: symbols and colours, labels, pop-ups, layer filters, scale limits, field marks, drawings and the basemap.", r);
-        Assert.Contains("Not brought across", MapOpen.Plan("Empty", J("{\"layers\":[]}")).Report());
+        Assert.Contains("The portal map keeps everything.", r);
+        Assert.DoesNotContain("colours", r);
+    }
+
+    [Fact]
+    public void Only_what_the_map_really_had_is_named_as_not_shown()
+    {
+        var plain = MapOpen.Plan("Water", J(Doc));
+        Assert.Equal(new[] { "symbols and colors" }, plain.Lost.ToArray());
+        Assert.DoesNotContain("labels", plain.Notice());
+        Assert.Equal("3 layers. Symbols and colors stay in the portal.", plain.Notice());
+        var rich = MapOpen.Plan("Water", J("{\"layers\":[{\"id\":\"a\",\"title\":\"A\",\"labels\":{\"enabled\":true},\"filter\":{\"combinator\":\"all\",\"clauses\":[{\"field\":\"x\",\"op\":\"=\",\"value\":\"1\"}]},"
+            + "\"scale\":{\"minZoom\":5,\"maxZoom\":null},\"interactions\":{\"editingEnabled\":true},\"popup\":{\"enabled\":true,\"mode\":\"all\",\"fields\":[],\"titleTemplate\":\"\",\"bodyTemplate\":\"\"},"
+            + "\"source\":{\"kind\":\"data-layer\",\"itemId\":\"i\",\"layerKey\":\"k\"}}],\"drawings\":[{}]}"));
+        Assert.Equal(new[] { "symbols and colors", "labels", "filters", "scale limits", "field marks", "drawings" }, rich.Lost.ToArray());
+        Assert.DoesNotContain("pop-ups", rich.Lost);
+        Assert.Equal("1 layer. Symbols and colors, labels, filters and more stay in the portal.", rich.Notice());
+        Assert.Equal("Opened \"Water\"", rich.NoticeTitle());
+    }
+
+    [Fact]
+    public void A_map_that_opened_whole_needs_no_window()
+    {
+        Assert.False(MapOpen.Plan("Water", J("{\"layers\":[{\"id\":\"a\",\"title\":\"A\",\"source\":{\"kind\":\"data-layer\",\"itemId\":\"i\",\"layerKey\":\"k\"}}]}")).NeedsWindow);
+        Assert.True(MapOpen.Plan("Water", J(Doc)).NeedsWindow);
     }
 
     [Fact]

@@ -6,8 +6,8 @@ using System.Windows.Media;
 namespace GratisGIS.ProAddIn;
 
 /// <summary>
-/// Colours for the add-in's own panels and dialogs. The light or dark choice is read from a brush Pro
-/// itself supplies (its default text colour), so it follows whichever theme Pro is showing when a
+/// Colors for the add-in's own panels and dialogs. The light or dark choice is read from a brush Pro
+/// itself supplies (its default text color), so it follows whichever theme Pro is showing when a
 /// pane or dialog opens. The controls then take these brushes through DynamicResource keys named Gg.*.
 /// </summary>
 internal static class Theme

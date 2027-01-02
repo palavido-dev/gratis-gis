@@ -51,6 +51,19 @@ public static class StyleReport
     /// <summary>How many layers came across the same, adjusted, or need a look. A layer needs a look when anything was left out.</summary>
     public sealed record Summary(int Total, int Same, int Adjusted, int NeedsLook)
     {
+        /// <summary>One plain line that keeps the layer count: "1 of 3 layers needs a look." or "All 3 layers came across as they are."</summary>
+        public string Line
+        {
+            get
+            {
+                if (Total == 0) return "";
+                var layers = $"{Total} layer{(Total == 1 ? "" : "s")}";
+                if (NeedsLook > 0) return $"{NeedsLook} of {layers} {(NeedsLook == 1 ? "needs" : "need")} a look." + (Adjusted > 0 ? $" {Adjusted} {(Adjusted == 1 ? "was" : "were")} adjusted to fit." : "");
+                if (Adjusted > 0) return $"{Adjusted} of {layers} {(Adjusted == 1 ? "was" : "were")} adjusted to fit the portal.";
+                return Total == 1 ? "The look came across as it is." : $"All {layers} came across as they are.";
+            }
+        }
+
         public string Headline
         {
             get
