@@ -105,4 +105,15 @@ public class MoveFlowTests : IDisposable
         Assert.Equal("item1", ex.Target.ItemId);
         Assert.DoesNotContain("start", r.Calls);
     }
+
+    [Fact]
+    public void Explain_names_the_reason_and_says_the_layer_stays()
+    {
+        var m = CopyScreen.Explain(new MoveFlowException(Target, new SourceExportException("The drive is full.")));
+        Assert.Equal(MessageKind.Error, m.Kind);
+        Assert.Contains("drive is full", m.Text);
+        Assert.Contains("\"Parcels\" stays", m.NextStep);
+        Assert.Equal(MessageKind.Info, CopyScreen.Explain(new MoveFlowException(Target, new OperationCanceledException("x"))).Kind);
+        Assert.Contains("Nothing was copied", CopyScreen.Explain(new MoveTargetException("no")).NextStep);
+    }
 }

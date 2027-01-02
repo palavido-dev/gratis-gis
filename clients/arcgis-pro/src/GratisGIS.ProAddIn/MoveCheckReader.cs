@@ -415,7 +415,7 @@ internal static class MoveCheckReader
     }
 
     /// <summary>How many attachments the feature class holds, from its attachment table (<c>NAME__ATTACH</c>). Sizes are not read yet.</summary>
-    private static (AttachmentFacts? Facts, bool Read, ReadFailure? Failure) ReadAttachments(FeatureClass fc)
+    internal static (AttachmentFacts? Facts, bool Read, ReadFailure? Failure) ReadAttachments(FeatureClass fc)
     {
         try
         {

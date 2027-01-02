@@ -65,6 +65,11 @@ public static class CopyScreen
     /// <summary>Plain words for whatever stopped a run. Never a stack trace, and always says what happened to the data.</summary>
     public static ScreenMessage Explain(Exception ex) => ex switch
     {
+        // The copy stopped after the portal layer existed: say what the inner reason is, and that the layer stays for the next try.
+        MoveFlowException { InnerException: { } inner } e when Explain(inner) is var m =>
+            new(m.Kind, m.Text, (m.NextStep is { Length: > 0 } n ? n + " " : "") + $"The portal layer \"{e.Target.Title}\" stays, and the next try continues into it."),
+        SourceExportException e => new(MessageKind.Error, e.Message, "Fix what it says, then start the copy again."),
+        MoveTargetException e => new(MessageKind.Error, e.Message, "Nothing was copied. Fix what it says, then start the copy again."),
         MoveNotEnabledException e => new(MessageKind.Info, e.Message),
         MoveSizesException e => new(MessageKind.Error, e.Message, "Free some space, raise the limit, or fix what could not be read, then start the copy again."),
         CopyAlreadyRunningException e => new(MessageKind.Warning, e.Message, "Wait for the other window to finish."),

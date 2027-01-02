@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// UNVERIFIED against ArcGIS Pro: written from the Pro SDK reference without Pro to compile in. Off unless the move gate is opened (see MoveSwitch).
+using System.Text.Json;
+using ArcGIS.Desktop.Framework.Threading.Tasks;
+using ArcGIS.Desktop.Mapping;
+using GratisGIS.Client;
+using GratisGIS.Client.Move;
+using GratisGIS.Client.Publish;
+
+namespace GratisGIS.ProAddIn;
+
+/// <summary>
+/// Where the move is switched on. It is off by default. The test build opens it with the environment variable GRATIS_MOVE_ENABLED=1, which
+/// only the test thread sets; nothing in the add-in's own settings or menus turns it on.
+/// </summary>
+internal static class MoveSwitch
+{
+    public static readonly MoveGate Gate = new(() => Environment.GetEnvironmentVariable("GRATIS_MOVE_ENABLED") == "1");
+}
+
+/// <summary>
+/// Copies one checked layer to a new private GratisGIS layer. Every rule that can refuse is in the tested library (<see cref="MoveFlow"/>,
+/// <see cref="MoveStart"/>, <see cref="CopyScreen"/>, <see cref="MoveSizes"/>); this class only reads Pro and the portal and shows windows.
+/// It only reads the source. It never switches a map layer, and it leaves layers with attachments alone until the photo step is wired.
+/// </summary>
+internal static class MoveCopy
+{
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(30) };
+
+    private static string Folder(string name) => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GratisGIS", "ArcGISPro", name);
+
+    /// <summary>The Check screen's state for this row, as the one value the Copy screen takes. Acceptances carry only for warnings that belong to this exact result.</summary>
+    internal static CopyScreenInputs ScreenFor(LayerRow row)
+    {
+        var screen = new CheckScreen();
+        screen.Show(row.Result);
+        foreach (var key in row.Choices.AcceptedNotes.Keys) screen.SetAccepted(key, true);
+        return new CopyScreenInputs(row.LayerName, null, screen.Snapshot(), false);
+    }
+
+    /// <summary>Why the button is off, or null when it can be pressed. The same rules the start checks again.</summary>
+    public static string? WhyNot(LayerRow row) => CopyScreen.Buttons(ScreenFor(row), MoveSwitch.Gate) is { CanStart: false } b ? b.WhyNotStart : null;
+
+    public static async Task RunAsync(LayerRow row)
+    {
+        var client = GratisModule.Current.Session.Client;
+        if (client is null) { GgUi.Tell("Sign in first", "Sign in to GratisGIS, then copy the layer."); return; }
+        var screen = ScreenFor(row);
+        if (CopyScreen.Buttons(screen, MoveSwitch.Gate) is { CanStart: false } off) { GgUi.Tell("Not ready to copy", off.WhyNotStart ?? "The copy cannot start."); return; }
+
+        // Attachments come across in the photo step, which is not wired yet: a layer that has any (or whose attachment table cannot be read) stays where it is.
+        var hasAttachments = await QueuedTask.Run(() =>
+        {
+            using var fc = row.Layer.GetFeatureClass();
+            var (facts, read, _) = MoveCheckReader.ReadAttachments(fc);
+            return !read || facts is { Count: > 0 };
+        });
+        if (hasAttachments) { GgUi.Tell("This layer has attachments", "Photos are not copied yet, so this layer stays where it is.", "The copy would leave its attachments behind. It is switched on once the photo step has passed its tests."); return; }
+
+        if (!GgUi.Ask($"Copy {row.LayerName} to GratisGIS?", "This makes a new private layer in GratisGIS. Your SDE data is only read, never changed.",
+                "The layer is exported to a temporary file geodatabase in WGS84, checked against the source, sent to the portal and copied in one step. If the free space, the portal's storage or the upload limit cannot be read, nothing starts.",
+                "Copy", "Not now")) return;
+
+        var dialog = new ArcGIS.Desktop.Framework.Threading.Tasks.ProgressDialog($"Copying {row.LayerName}", "Copy stopped. Your SDE data was not changed.", 100, true);
+        var source = new ArcGIS.Desktop.Framework.Threading.Tasks.CancelableProgressorSource(dialog);
+        dialog.Show();
+        var progress = new Progress<(double Fraction, string Message)>(p => { source.Progressor.Value = (uint)Math.Clamp(p.Fraction * 100, 0, 100); source.Progressor.Message = p.Message; });
+        try
+        {
+            var ct = source.Progressor.CancellationToken;
+            var me = await new UsersApi(client).MeAsync(ct);
+            if (string.IsNullOrWhiteSpace(me.Id)) throw new PortalException("The portal did not say who is signed in, so the copy cannot be recorded. Nothing was copied.");
+            var runner = new CopyRunner(client, new MoveApi(client), new CopyJobs(client),
+                (path, p, c) => new ResumableUploader(client, new HttpPartPutter(Http), new FileUploadMemory(UploadMemoryPath.Default())).UploadAsync(path, p, c),
+                new FileCopyRunMemory(Folder("copyruns")), me.Id);
+            var defs = await ProSourceExporter.ReadFieldDefinitionsAsync(row.Layer);
+
+            var result = await MoveFlow.RunAsync(MoveSwitch.Gate, screen,
+                c => ProSourceExporter.RunSchemaAsync(row.Layer, c),
+                (schema, c) => MoveTarget.CreateAsync(client, schema.ZipPath, schema.ClassName, row.LayerName, defs, c),
+                c => ProSourceExporter.RunAsync(row.Layer, progress, c),
+                (target, export, c) => MoveStart.StartAsync(MoveSwitch.Gate, runner, screen,
+                    new CopyRunRequest(target.ItemId, target.LayerId, export.ZipPath, export.ClassName, "GlobalID", export.Rows, export.SourcePoint),
+                    cc => ReadSizesAsync(client, export, cc), progress, null, c),
+                null, ct);
+
+            dialog.Hide();
+            var notes = result.TargetNotes.Count == 0 ? null : string.Join("\n", result.TargetNotes);
+            GgUi.Tell($"{row.LayerName} was copied", $"{result.Rows:N0} features are in a new private GratisGIS layer. Your SDE data was not changed and this map still uses it.",
+                (result.Copy.Warning is { Length: > 0 } w ? w + "\n" : "") + (notes ?? ""));
+        }
+        catch (Exception ex)
+        {
+            dialog.Hide();
+            var m = CopyScreen.Explain(ex);
+            if (m.Kind == MessageKind.Info) GgUi.Tell(m.Text, m.NextStep ?? "");
+            else GgUi.Tell("The copy did not finish", m.Text, m.NextStep);
+        }
+        finally { (source as IDisposable)?.Dispose(); (dialog as IDisposable)?.Dispose(); }
+    }
+
+    /// <summary>Every size read now, each one null when it could not be read (which stops the copy). The export's own size is the file just made.</summary>
+    private static async Task<SizeFacts> ReadSizesAsync(PortalClient client, SourceExportResult export, CancellationToken ct)
+    {
+        long? exportBytes = null, free = null, limit = null;
+        var quota = QuotaFacts.Unread;
+        try { exportBytes = new FileInfo(export.ZipPath).Length; } catch (Exception) { }
+        try
+        {
+            var root = Path.GetPathRoot(Path.GetFullPath(export.ZipPath));
+            if (!string.IsNullOrEmpty(root)) free = new DriveInfo(root).AvailableFreeSpace;
+        }
+        catch (Exception) { }
+        try
+        {
+            var r = await client.JsonAsync(HttpMethod.Get, "/storage-limits", null, null, ct).ConfigureAwait(false);
+            if (r.ValueKind == JsonValueKind.Object)
+            {
+                if (r.TryGetProperty("maxUploadBytes", out var m) && m.ValueKind == JsonValueKind.Number && m.TryGetInt64(out var mb)) limit = mb;
+                if (r.TryGetProperty("quotaFreeBytes", out var q))
+                {
+                    if (q.ValueKind == JsonValueKind.Null) quota = QuotaFacts.NoQuota;
+                    else if (q.ValueKind == JsonValueKind.Number && q.TryGetInt64(out var qb)) quota = QuotaFacts.Free(qb);
+                }
+            }
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception) { }
+        // No attachments can be in this copy (a layer with any is turned away above), so their size is known to be zero.
+        return new SizeFacts(exportBytes, 0, limit, free, quota);
+    }
+}
