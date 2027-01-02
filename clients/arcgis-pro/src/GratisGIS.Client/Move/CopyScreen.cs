@@ -42,8 +42,14 @@ public static class CopyScreen
         var check = snap.Result;
         if (check.Stops.FirstOrDefault() is { } stop)
             return CopyButtons.Off($"{stop.Title}. {stop.Fix}".Trim());
-        if (check.NotChecked.FirstOrDefault() is { } open)
-            return CopyButtons.Off($"{open.Title}, so {i.LayerName} is not ready to copy.");
+        var unread = check.NotChecked.ToList();
+        if (unread.Count > 0)
+        {
+            // Say what was not read, in the layer's own words, so the person can see why without opening the list.
+            var what = string.Join("; ", unread.Take(3).Select(u => u.Title.TrimEnd('.')));
+            var more = unread.Count > 3 ? $"; and {unread.Count - 3} more" : "";
+            return CopyButtons.Off($"{i.LayerName} is not ready to copy. The check could not read: {what}{more}. Each one is listed above.");
+        }
         if (!check.Ready)
             return CopyButtons.Off("The check did not finish, so " + i.LayerName + " is not ready to copy.");
         var unaccepted = snap.WarningsNotAccepted.ToList();

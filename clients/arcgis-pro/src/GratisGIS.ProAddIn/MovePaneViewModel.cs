@@ -252,6 +252,7 @@ internal sealed class LayerRow : INotifyPropertyChanged
         foreach (var f in result.Infos) Details.Add(f.Title);
         ShowLayerCommand = new RelayCommand(ShowLayer);
         CheckAgainCommand = new RelayCommand(async () => await _recheck(this));
+        ProbeCommand = new RelayCommand(async () => await MoveProbe.RunAsync(this));
         // One copy at a time per layer: the flag is set before the first await, so a second press while the first is running does nothing.
         CopyCommand = new RelayCommand(async () =>
         {
@@ -274,6 +275,7 @@ internal sealed class LayerRow : INotifyPropertyChanged
     public ICommand ShowLayerCommand { get; }
     public ICommand CheckAgainCommand { get; }
     public ICommand CopyCommand { get; }
+    public ICommand ProbeCommand { get; }
     /// <summary>The copy button shows only when the move is switched on, and says why it is off when it is.</summary>
     public bool CopyShown => MoveSwitch.Gate.IsOn;
     public string? CopyWhyNot => MoveCopy.WhyNot(this);

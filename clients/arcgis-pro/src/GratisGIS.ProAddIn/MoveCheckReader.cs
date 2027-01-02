@@ -251,7 +251,7 @@ internal static class MoveCheckReader
     /// in another system it is projected first, and if that fails it is left out (Pro then ranks for the whole system). Any failure gives
     /// none, and the check then offers no picker.
     /// </summary>
-    private static IReadOnlyList<DatumStepFacts> ReadDatumOptions(SpatialReference? sr, FeatureClass fc)
+    internal static IReadOnlyList<DatumStepFacts> ReadDatumOptions(SpatialReference? sr, FeatureClass fc)
     {
         try
         {
