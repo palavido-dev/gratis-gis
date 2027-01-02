@@ -18,7 +18,13 @@ namespace GratisGIS.ProAddIn;
 internal sealed class ProSourceExporter : ISourceExporter
 {
     private readonly FeatureLayer _layer;
-    public ProSourceExporter(FeatureLayer layer) => _layer = layer;
+    private readonly bool _schemaOnly;
+    /// <param name="schemaOnly">Export the layer's fields, domains and shape type with no rows (an expression no row meets), to make the empty portal layer from.</param>
+    public ProSourceExporter(FeatureLayer layer, bool schemaOnly = false) { _layer = layer; _schemaOnly = schemaOnly; }
+
+    /// <summary>The layer's schema with no rows, zipped, for <see cref="MoveTarget.CreateAsync"/>. Same checks and clean-up as the full export.</summary>
+    public static async Task<SourceExportResult> RunSchemaAsync(FeatureLayer layer, CancellationToken ct) =>
+        await SourceExport.RunAsync(new ProSourceExporter(layer, true), Path.GetTempPath(), ClassNameFor(layer.Name), 1_000_000, FreeBytes, null, ct).ConfigureAwait(false);
 
     /// <summary>The whole export for one layer: the estimate and free space come from the drive the export goes to (the temporary folder).</summary>
     public static async Task<SourceExportResult> RunAsync(FeatureLayer layer, IProgress<(double Fraction, string Message)>? progress, CancellationToken ct)
@@ -37,6 +43,43 @@ internal sealed class ProSourceExporter : ISourceExporter
         var name = ClassNameFor(layer.Name);
         return await SourceExport.RunAsync(new ProSourceExporter(layer), Path.GetTempPath(), name, estimate, FreeBytes, progress, ct).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Every field of the source as Pro defines it, for <see cref="TargetSchema"/>: alias, length, whether it may be empty, and its domain (a coded value list or a range;
+    /// a subtype's own domains are not carried, which the Check already names). The shape length and area that Pro keeps by itself are marked to be left out.
+    /// </summary>
+    public static Task<IReadOnlyList<FieldDefinition>> ReadFieldDefinitionsAsync(FeatureLayer layer) =>
+        QueuedTask.Run<IReadOnlyList<FieldDefinition>>(() =>
+        {
+            using var fc = layer.GetFeatureClass();
+            using var def = fc.GetDefinition();
+            string? Safe(Func<string> f) { try { return f(); } catch (Exception) { return null; } }
+            var lengthField = Safe(def.GetLengthField);
+            var areaField = Safe(def.GetAreaField);
+            var list = new List<FieldDefinition>();
+            foreach (var f in def.GetFields())
+            {
+                if (f.FieldType == FieldType.Geometry) continue;
+                DomainDef? dom = null;
+                string? notCarried = null;
+                var numeric = f.FieldType is FieldType.SmallInteger or FieldType.Integer or FieldType.BigInteger or FieldType.Single or FieldType.Double;
+                switch (f.GetDomain())
+                {
+                    case CodedValueDomain cv:
+                        dom = new DomainDef(false, cv.GetCodedValuePairs().Select(p => (Convert.ToString(p.Key, CultureInfo.InvariantCulture) ?? "", p.Value)).ToList());
+                        break;
+                    case RangeDomain rd when !numeric:
+                        notCarried = "The allowed range on this field is not carried, because it is not a number field.";
+                        break;
+                    case RangeDomain rd:
+                        dom = new DomainDef(true, Array.Empty<(string, string)>(), Convert.ToDouble(rd.GetMinValue(), CultureInfo.InvariantCulture), Convert.ToDouble(rd.GetMaxValue(), CultureInfo.InvariantCulture));
+                        break;
+                }
+                var drop = string.Equals(f.Name, lengthField, StringComparison.OrdinalIgnoreCase) || string.Equals(f.Name, areaField, StringComparison.OrdinalIgnoreCase);
+                list.Add(new FieldDefinition(f.Name, f.AliasName, MoveCheckReader.Kind(f.FieldType), f.Length, f.Precision, f.Scale, f.IsNullable, dom, drop) { NotCarried = notCarried });
+            }
+            return list;
+        });
 
     private static long? FreeBytes(string folder)
     {
@@ -61,7 +104,7 @@ internal sealed class ProSourceExporter : ISourceExporter
         Task.FromResult("utc:" + DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture));
 
     public Task<long?> CountSourceAsync(CancellationToken ct) =>
-        QueuedTask.Run(() => { using var fc = _layer.GetFeatureClass(); return (long?)fc.GetCount(); });
+        _schemaOnly ? Task.FromResult<long?>(0) : QueuedTask.Run(() => { using var fc = _layer.GetFeatureClass(); return (long?)fc.GetCount(); });
 
     public async Task ExportAsync(string gdbPath, string className, IProgress<(double Fraction, string Message)>? progress, CancellationToken ct)
     {
@@ -75,7 +118,8 @@ internal sealed class ProSourceExporter : ISourceExporter
         var target = Path.Combine(gdbPath, className);
         var env = Geoprocessing.MakeEnvironmentArray(outputCoordinateSystem: SpatialReferences.WGS84, preserveGlobalIds: true);
         progress?.Report((0.1, "Pro is exporting the layer"));
-        var args = Geoprocessing.MakeValueArray(_layer, target);
+        // A schema-only export uses an expression no row can meet, so Pro writes the fields and domains and no rows.
+        var args = _schemaOnly ? Geoprocessing.MakeValueArray(_layer, target, "1=0") : Geoprocessing.MakeValueArray(_layer, target);
         var run = await Geoprocessing.ExecuteToolAsync("conversion.ExportFeatures", args, env, null, null, GPExecuteToolFlags.None).ConfigureAwait(false);
         if (run.IsFailed) throw new SourceExportException("Pro could not export the layer: " + Messages(run));
     }

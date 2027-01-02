@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 using System.IO.Compression;
+using GratisGIS.Client.Auth;
 using GratisGIS.Client.Move;
+using GratisGIS.Client.Publish;
 using Xunit;
 
 namespace GratisGIS.Client.Tests;
@@ -152,5 +154,67 @@ public class SourceExportTests : IDisposable
         var other = Path.Combine(_root, "keep"); Directory.CreateDirectory(other);
         SourceExport.Clean(other);
         Assert.True(Directory.Exists(other));
+    }
+}
+
+public class MoveTargetTests
+{
+    private static readonly FieldDefinition[] Defs = { new("Owner", "Owner name", FieldKind.Text, 40, 0, 0, false) };
+
+    private static (FakeHandler, PortalClient) Setup(string stage)
+    {
+        var h = new FakeHandler()
+            .On(HttpMethod.Post, "/ingest/stage", stage)
+            .On(HttpMethod.Post, "/api/items", """{"id":"item9","type":"data_layer","title":"Parcels","access":"private"}""");
+        return (h, new PortalClient(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("ggk_abc")));
+    }
+
+    private static string Zip()
+    {
+        var p = Path.Combine(Path.GetTempPath(), $"mt-{Guid.NewGuid():N}.gdb.zip");
+        File.WriteAllText(p, "x");
+        return p;
+    }
+
+    private const string OneLayer = """{"stagingId":"s1","layers":[{"name":"Parcels","geometryType":"polygon","fields":[{"name":"Owner","type":"string"}],"featureCount":0}]}""";
+
+    [Fact]
+    public async Task Creates_a_private_empty_item_and_never_starts_an_import()
+    {
+        var (h, c) = Setup(OneLayer);
+        var f = Zip();
+        try
+        {
+            var t = await MoveTarget.CreateAsync(c, f, "Parcels", " Parcels ", Defs);
+            Assert.Equal("item9", t.ItemId);
+            Assert.Equal("parcels", t.LayerId);
+            Assert.DoesNotContain(h.Calls, x => x.Url.Contains("import-jobs"));
+            Assert.Contains(h.Calls, x => x.Url.EndsWith("/api/items") && x.Body.Contains("\"access\":\"private\""));
+        }
+        finally { File.Delete(f); }
+    }
+
+    [Theory]
+    [InlineData("""{"stagingId":"s1","layers":[]}""")]
+    [InlineData("""{"stagingId":"s1","layers":[{"name":"Other","geometryType":"point","fields":[],"featureCount":0}]}""")]
+    [InlineData("""{"stagingId":"s1","layers":[{"name":"Parcels","geometryType":"point","fields":[],"featureCount":0},{"name":"Extra","geometryType":"point","fields":[],"featureCount":0}]}""")]
+    public async Task Anything_but_exactly_the_exported_layer_creates_nothing(string stage)
+    {
+        var (h, c) = Setup(stage);
+        var f = Zip();
+        try
+        {
+            await Assert.ThrowsAsync<MoveTargetException>(() => MoveTarget.CreateAsync(c, f, "Parcels", "Parcels", Defs));
+            Assert.DoesNotContain(h.Calls, x => x.Url.EndsWith("/api/items"));
+        }
+        finally { File.Delete(f); }
+    }
+
+    [Fact]
+    public async Task Blank_title_refuses_before_any_call()
+    {
+        var (h, c) = Setup(OneLayer);
+        await Assert.ThrowsAsync<MoveTargetException>(() => MoveTarget.CreateAsync(c, "none.zip", "Parcels", " ", Defs));
+        Assert.Empty(h.Calls);
     }
 }
