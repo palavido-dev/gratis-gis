@@ -93,7 +93,7 @@ internal static class MoveCopy
         if (!attachRead) { GgUi.Tell("The attachments could not be read", "This layer stays where it is.", "The copy would not know which files it leaves behind."); return; }
         var hasAttachments = attachFacts is { Count: > 0 };
 
-        if (!GgUi.Ask($"Copy {row.LayerName} to GratisGIS?", "This makes a new private layer in GratisGIS. Your SDE data is only read, never changed.",
+        if (!GgUi.Ask($"Copy {row.LayerName} to GratisGIS?", "This makes a new private layer in GratisGIS, with its photos. Your SDE data is only read, never changed.",
                 "The layer is exported to a temporary file geodatabase in WGS84, checked against the source, sent to the portal and copied in one step. If the free space, the portal's storage or the upload limit cannot be read, nothing starts.",
                 "Copy", "Not now")) return;
 
@@ -138,7 +138,14 @@ internal static class MoveCopy
                     } : null,
                     c,
                     // A file over the portal's attachment limit is found before anything is copied, never after the rows were replaced.
-                    hasAttachments ? cc => PhotoMover.PreflightAsync(attach, AttachmentLimit.For(GratisModule.Current.Session.Info), cc) : null),
+                    hasAttachments ? async cc =>
+                    {
+                        // The files are listed and hashed once here. The table's own size column can be 0 or stale (tables loaded by scripts), so the real lengths
+                        // are summed and the sizes are checked again with them, before anything is copied.
+                        var files = await attach.ListAsync(cc);
+                        await PhotoMover.PreflightAsync(new OneListing(files), AttachmentLimit.For(GratisModule.Current.Session.Info), cc);
+                        await MoveStart.SizeGate(c2 => ReadSizesAsync(client, new FileInfo(export.ZipPath).Length, files.Sum(f => f.SizeBytes), export.ZipPath, c2))(cc);
+                    } : null),
                 existing, ct,
                 // The same sizes against the estimate, before anything is exported or made: a layer that cannot fit is turned away at once.
                 EarlySizes(client, estimate, attachBytes));
@@ -158,6 +165,14 @@ internal static class MoveCopy
             else GgUi.Tell("The copy did not finish", m.Text, m.NextStep);
         }
         finally { lock (Running) Running.Remove(row.Layer.URI); (source as IDisposable)?.Dispose(); (dialog as IDisposable)?.Dispose(); }
+    }
+
+    /// <summary>A listing already read, handed to the preflight so the files are not hashed twice. It reads nothing else.</summary>
+    private sealed class OneListing(IReadOnlyList<SourceAttachment> files) : IAttachmentSource
+    {
+        public Task<IReadOnlyList<SourceAttachment>> ListAsync(CancellationToken ct) => Task.FromResult(files);
+        public Task<byte[]> ReadAsync(SourceAttachment file, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlySet<string>> LiveFeatureKeysAsync(CancellationToken ct) => throw new NotSupportedException();
     }
 
     /// <summary>The sizes checked against the estimate, before anything is exported. A stop here says the export's size is an estimate; the real size is checked again at the copy.</summary>
