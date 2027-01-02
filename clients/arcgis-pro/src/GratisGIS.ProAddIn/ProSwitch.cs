@@ -14,7 +14,8 @@ namespace GratisGIS.ProAddIn;
 /// Switches one map layer from its SDE source to the verified GratisGIS copy. It changes this project's map only: nothing is written to SDE or to the
 /// portal's data, and the old connection is saved and read back first. The plan's own rules decide whether it may go ahead (<see cref="SwitchPlans"/>), and
 /// <see cref="SwitchExecutor"/> enforces them again. Only a copy the add-in itself verified, in this PC's notes, and whose source is unchanged since, can be switched.
-/// Switching back is not built here: after the switch the layer is no longer an SDE layer in the pane.
+/// A layer with a definition query is switched only when the query is rewritten with the copy's field names and both sides show the same rows with it
+/// (<see cref="QueryProofBuilder"/>). Switching back (<see cref="SwitchBackAsync"/>) uses the saved old connection and is refused when the copy has been edited.
 /// </summary>
 internal static class ProSwitch
 {
@@ -188,12 +189,34 @@ internal static class ProSwitch
                 return (Math.Max(0, same - 1), row.Layer.DefinitionQuery ?? "");
             });
 
-            var plan = SwitchPlans.ForSwitch(new SwitchInputs(row.LayerName, state.State, TestDbaConfirmed, recheck, otherMaps, DefinitionQueryRead: true, DefinitionQuery: query));
-            if (!plan.Allowed) { GgUi.Tell($"{row.LayerName} cannot be switched yet", plan.Blocks.FirstOrDefault() ?? plan.Summary, string.Join("\n", plan.Blocks.Concat(plan.Warnings))); return; }
-
             var numbering = await LayerNumbering.FetchAsync(client, verified.ItemId, verified.Title, ct);
             var number = LayerNumbering.NumberFor(numbering, verified.LayerId);
             if (number is null) { GgUi.Tell("The GratisGIS layer could not be found", "The portal did not list the copied layer, so nothing was changed."); return; }
+
+            // A layer with a definition query: the query is rewritten with the copy's field names and both sides are asked for the rows it shows, twice.
+            // Without a query nothing of this runs. Anything that cannot be proven stays a reason in the plan, never a guess.
+            Dictionary<string, CopyQueryField>? copyFields = null;
+            QueryProof? proof = null;
+            if (!string.IsNullOrWhiteSpace(query))
+            {
+                copyFields = source.Plan.Kinds.ToDictionary(k => k.Key, k => new CopyQueryField(k.Key, k.Value switch
+                {
+                    HashKind.Int => QueryFieldKind.WholeNumber,
+                    HashKind.Double => QueryFieldKind.Number,
+                    _ => QueryFieldKind.Other,
+                }), StringComparer.OrdinalIgnoreCase);
+                var t = DefinitionQueryTranslator.Translate(query, copyFields);
+                if (t.Ok)
+                {
+                    try { proof = await QueryProofBuilder.BuildAsync(query.Trim(), t.Where!, await ProQuerySide.CreateAsync(row.Layer), new PortalQuerySide(client, verified.ItemId, verified.Title, number.Value), ct); }
+                    catch (OperationCanceledException) { throw; }
+                    catch (Exception ex) { GgUi.Tell($"{row.LayerName} cannot be switched yet", "The rows its definition query shows could not be compared with GratisGIS, so nothing was changed.", ex.Message); return; }
+                }
+            }
+
+            var plan = SwitchPlans.ForSwitch(new SwitchInputs(row.LayerName, state.State, TestDbaConfirmed, recheck, otherMaps, DefinitionQueryRead: true, DefinitionQuery: query, CopyFields: copyFields, QueryProof: proof));
+            if (!plan.Allowed) { GgUi.Tell($"{row.LayerName} cannot be switched yet", plan.Blocks.FirstOrDefault() ?? plan.Summary, string.Join("\n", plan.Blocks.Concat(plan.Warnings))); return; }
+
             var newUrl = FeatureServer.LayerUrl(client.PortalUrl, verified.ItemId, verified.Title, number.Value);
             var serviceUrl = FeatureServer.ServiceUrl(client.PortalUrl, verified.ItemId, verified.Title);
 
@@ -223,7 +246,8 @@ internal static class ProSwitch
                         DatasetType = esriDatasetType.esriDTFeatureClass,
                     });
                 }),
-                RepointBack: c => QueuedTask.Run(() => { if (old is not null) row.Layer.SetDataConnection(old); }),
+                RepointBack: c => QueuedTask.Run(() => { if (old is not null) { row.Layer.SetDataConnection(old); row.Layer.SetDefinitionQuery(query ?? ""); } }),
+                ApplyDefinitionQuery: (where, c) => QueuedTask.Run(() => row.Layer.SetDefinitionQuery(where)),
                 RecordSwitched: c => new MoveApi(client).StepAsync(verified.ItemId, verified.LayerId, MoveState.Switched, MoveState.Verified, verified.RunId, ct: c),
                 AskPortalState: async (t, c) =>
                 {
@@ -234,7 +258,14 @@ internal static class ProSwitch
                 ExportChanges: c => Task.FromResult<ExportResult?>(null));
 
             await SwitchExecutor.RunSwitchAsync(plan, actions, ct);
-            SaveSwitched(row.Layer.URI, new SwitchedLayer(verified.ItemId, verified.LayerId, verified.Title, verified.RunId, serviceUrl, number.Value, savedFile, query, row.LayerName));
+            try { SaveSwitched(row.Layer.URI, new SwitchedLayer(verified.ItemId, verified.LayerId, verified.Title, verified.RunId, serviceUrl, number.Value, savedFile, query, row.LayerName)); }
+            catch (Exception ex)
+            {
+                // The layer is switched and the portal says so. Only the note that lets it be switched back from here could not be written.
+                GgUi.Tell($"{row.LayerName} now uses the GratisGIS copy", "The switch is done, but the note that lets this add-in switch it back could not be written.",
+                    $"The old connection is saved at {savedFile}. {ex.Message}");
+                return;
+            }
             GgUi.Tell($"{row.LayerName} now uses the GratisGIS copy", "Only this map changed. Your SDE data was not touched.",
                 $"The old connection is saved at {savedFile}.\n" + string.Join("\n", SwitchPlans.RetirementChecklist(row.LayerName, hasVersions: false)));
         }
