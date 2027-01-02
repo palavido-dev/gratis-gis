@@ -71,9 +71,9 @@ internal sealed class ProSourceExporter : ISourceExporter
         if (make.IsFailed) throw new SourceExportException("Pro could not make the export's geodatabase: " + Messages(make));
         ct.ThrowIfCancellationRequested();
 
-        // WGS84 at full precision, done by Pro itself. The selection is empty (checked before), the definition query is refused by the Check.
+        // WGS84 at full precision, done by Pro itself. preserveGlobalIds keeps the source GlobalIDs: the move pairs rows by them. The selection is empty (checked before), the definition query is refused by the Check.
         var target = Path.Combine(gdbPath, className);
-        var env = Geoprocessing.MakeEnvironmentArray(outputCoordinateSystem: SpatialReferences.WGS84);
+        var env = Geoprocessing.MakeEnvironmentArray(outputCoordinateSystem: SpatialReferences.WGS84, preserveGlobalIds: true);
         progress?.Report((0.1, "Pro is exporting the layer"));
         var args = Geoprocessing.MakeValueArray(_layer, target);
         var run = await Geoprocessing.ExecuteToolAsync("conversion.ExportFeatures", args, env, null, null, GPExecuteToolFlags.None).ConfigureAwait(false);
