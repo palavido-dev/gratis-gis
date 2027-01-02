@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 namespace GratisGIS.Client.Move;
 
-/// <summary>The move stopped after the portal layer was made. The layer is empty and private; the next try can continue into it (pass it as <c>existing</c>).</summary>
+/// <summary>The move stopped after the portal layer existed. The layer stays on the portal (it may be empty, copying or hold rows) and the next try continues into it (pass it as <c>existing</c>); the copy's own state check on the portal decides what is allowed.</summary>
 public sealed class MoveFlowException : Exception
 {
     public MoveTargetLayer Target { get; }
@@ -49,7 +49,7 @@ public static class MoveFlow
             var copy = await start(target, all, ct).ConfigureAwait(false);
             return new MoveFlowResult(target, copy, all.Rows, notes);
         }
-        catch (OperationCanceledException) { throw new MoveFlowException(target, new OperationCanceledException("The move was cancelled after the empty portal layer was made.")); }
+        catch (OperationCanceledException) { throw new MoveFlowException(target, new OperationCanceledException("The move was cancelled. The portal layer stays and the next try continues into it.")); }
         catch (MoveFlowException) { throw; }
         catch (Exception ex) { throw new MoveFlowException(target, ex); }
         finally { if (all is not null) SourceExport.Clean(all.WorkFolder); }
