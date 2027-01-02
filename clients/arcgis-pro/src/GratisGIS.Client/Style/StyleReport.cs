@@ -64,8 +64,8 @@ public static class StyleReport
 
         private string Named()
         {
-            var look = LookNames ?? Array.Empty<string>();
-            var adj = AdjustedNames ?? Array.Empty<string>();
+            var look = (LookNames ?? Array.Empty<string>()).Distinct(StringComparer.Ordinal).ToList();
+            var adj = (AdjustedNames ?? Array.Empty<string>()).Distinct(StringComparer.Ordinal).ToList();
             var areas = AdjustedAreas is { Count: > 0 } a ? $" ({string.Join(", ", a)})" : "";
             var parts = new List<string>();
             if (look.Count > 0) parts.Add($"{NameList(look)} {Verb(look, "needs", "need")} a look.");
@@ -73,7 +73,7 @@ public static class StyleReport
             return string.Join(" ", parts);
         }
 
-        /// <summary>One plain line that keeps the layer count: "1 of 3 layers needs a look." or "All 3 layers came across as they are."</summary>
+        /// <summary>One plain line: the layers that need a look or were adjusted, by name, or "All 3 layers came across as they are." Without names it keeps the layer count.</summary>
         public string Line
         {
             get
@@ -122,9 +122,11 @@ public static class StyleReport
         return new Summary(total, same, adjusted.Count, look.Count, adjusted, look, areas);
     }
 
-    /// <summary>Said after a publish when Pro's layer groups were flattened: the portal map lists the layers one after another.</summary>
-    public static string GroupsNote(IReadOnlyCollection<string> groups) => groups.Count == 0 ? "" :
-        $"Layer groups in Pro ({string.Join(", ", groups.Take(5))}{(groups.Count > 5 ? $" and {groups.Count - 5} more" : "")}) are not carried over. The portal map lists their layers one after another.";
+    /// <summary>Said after a publish or update when Pro's layer groups are not carried over. A new map lists the layers one after another; an update keeps the portal map's own groups.</summary>
+    public static string GroupsNote(IReadOnlyCollection<string> groups, bool forUpdate = false) => groups.Count == 0 ? "" :
+        $"Layer groups in Pro ({string.Join(", ", groups.Take(5))}{(groups.Count > 5 ? $" and {groups.Count - 5} more" : "")}) are not carried over. "
+        + (forUpdate ? "Layers added to the portal map go at the top, outside any group. The portal map's own groups are kept."
+                     : "The portal map lists their layers one after another.");
 
     /// <summary>Said after a publish when a layer was already on the portal and the map points at it.</summary>
     public static string ReusedNote(IReadOnlyCollection<string> names) => names.Count == 0 ? "" :

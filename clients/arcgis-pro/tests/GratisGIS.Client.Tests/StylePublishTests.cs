@@ -124,6 +124,8 @@ public class StylePublishTests
     {
         Assert.Equal("", StyleReport.GroupsNote(Array.Empty<string>()));
         Assert.Equal("Layer groups in Pro (Water, Roads) are not carried over. The portal map lists their layers one after another.", StyleReport.GroupsNote(new[] { "Water", "Roads" }));
+        Assert.Equal("Layer groups in Pro (Water) are not carried over. Layers added to the portal map go at the top, outside any group. The portal map's own groups are kept.", StyleReport.GroupsNote(new[] { "Water" }, true));
+        Assert.Equal("Parks was adjusted to fit the portal (symbols). The details say how.", StyleReport.Summarize(new[] { ("Parks", WithArea("Symbols", Fit.Approximated)), ("Parks", WithArea("Symbols", Fit.Approximated)) }).Line);
         Assert.Contains("and 2 more)", StyleReport.GroupsNote(Enumerable.Range(1, 7).Select(i => "G" + i).ToArray()));
     }
 

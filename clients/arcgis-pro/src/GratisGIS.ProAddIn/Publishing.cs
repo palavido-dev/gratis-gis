@@ -590,7 +590,7 @@ internal sealed class PublishMapButton : ProButton
                         catch (PortalException ex) { notes.Add("Not done: could not share the new layers with the map's groups: " + ex.Message + ". Use Sharing... on them."); }
                     }
                     notes.Insert(0, plan.Summary());
-                    if (proGroups.Count > 0) notes.Add(GratisGIS.Client.Style.StyleReport.GroupsNote(proGroups));
+                    if (proGroups.Count > 0) notes.Add(GratisGIS.Client.Style.StyleReport.GroupsNote(proGroups, true));
                     var left = MapUpdate.NotInPro(storedMap.Data, mapLayers);
                     if (left.Count > 0) notes.Add($"On the portal map but not in this Pro map, so left in place: {string.Join(", ", left.Take(8).Select(l => l.Title))}{(left.Count > 8 ? $" and {left.Count - 8} more" : "")}.");
                     notes.Add("Styling on the portal was kept for every layer that was already there. Restyling in Pro does not change it.");
