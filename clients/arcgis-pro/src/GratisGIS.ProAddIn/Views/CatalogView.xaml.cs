@@ -19,7 +19,13 @@ public partial class CatalogView : UserControl
         {
             var m = menu;
             m.Opened += (_, _) => FocusFirstEntry(m);
-            m.Closed += (_, _) => { var back = _returnFocus; _returnFocus = null; back?.Focus(); };
+            m.Closed += (_, _) =>
+            {
+                var back = _returnFocus; _returnFocus = null;
+                // Only when focus was inside the menu: a click elsewhere (such as the search box) keeps its own focus.
+                var inside = Keyboard.FocusedElement is DependencyObject focused && IsInside(focused, m.Child);
+                if (inside) back?.Focus();
+            };
             // A popup takes no keyboard focus by itself, so Escape is caught on its content.
             if (m.Child is UIElement content) content.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { m.IsOpen = false; e.Handled = true; } };
         }
@@ -36,6 +42,13 @@ public partial class CatalogView : UserControl
 
     // Where focus goes back to when a menu closes: the button or row that opened it.
     private UIElement? _returnFocus;
+
+    private static bool IsInside(DependencyObject node, DependencyObject? ancestor)
+    {
+        for (var d = node; d is not null; d = d is System.Windows.Media.Visual ? System.Windows.Media.VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+            if (ReferenceEquals(d, ancestor)) return true;
+        return false;
+    }
 
     private void OpenMenu(UIElement target, PlacementMode placement, UIElement? returnFocus = null)
     {
