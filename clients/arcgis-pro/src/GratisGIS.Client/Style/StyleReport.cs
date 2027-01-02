@@ -49,14 +49,37 @@ public static class StyleReport
     }
 
     /// <summary>How many layers came across the same, adjusted, or need a look. A layer needs a look when anything was left out.</summary>
-    public sealed record Summary(int Total, int Same, int Adjusted, int NeedsLook)
+    public sealed record Summary(int Total, int Same, int Adjusted, int NeedsLook, IReadOnlyList<string>? AdjustedNames = null, IReadOnlyList<string>? LookNames = null, IReadOnlyList<string>? AdjustedAreas = null)
     {
+        /// <summary>"A", "A and B", "A, B and C", "A, B, C and 2 more".</summary>
+        private static string NameList(IReadOnlyList<string> names) => names.Count switch
+        {
+            1 => names[0],
+            2 => $"{names[0]} and {names[1]}",
+            3 => $"{names[0]}, {names[1]} and {names[2]}",
+            _ => $"{names[0]}, {names[1]}, {names[2]} and {names.Count - 3} more",
+        };
+
+        private static string Verb(IReadOnlyList<string> names, string one, string many) => names.Count == 1 ? one : many;
+
+        private string Named()
+        {
+            var look = LookNames ?? Array.Empty<string>();
+            var adj = AdjustedNames ?? Array.Empty<string>();
+            var areas = AdjustedAreas is { Count: > 0 } a ? $" ({string.Join(", ", a)})" : "";
+            var parts = new List<string>();
+            if (look.Count > 0) parts.Add($"{NameList(look)} {Verb(look, "needs", "need")} a look.");
+            if (adj.Count > 0) parts.Add($"{NameList(adj)} {Verb(adj, "was", "were")} adjusted to fit the portal{areas}. The details say how.");
+            return string.Join(" ", parts);
+        }
+
         /// <summary>One plain line that keeps the layer count: "1 of 3 layers needs a look." or "All 3 layers came across as they are."</summary>
         public string Line
         {
             get
             {
                 if (Total == 0) return "";
+                if ((NeedsLook > 0 || Adjusted > 0) && ((LookNames?.Count ?? 0) + (AdjustedNames?.Count ?? 0)) == NeedsLook + Adjusted) return Named();
                 var layers = $"{Total} layer{(Total == 1 ? "" : "s")}";
                 if (NeedsLook > 0) return $"{NeedsLook} of {layers} {(NeedsLook == 1 ? "needs" : "need")} a look." + (Adjusted > 0 ? $" {Adjusted} {(Adjusted == 1 ? "was" : "were")} adjusted to fit." : "");
                 if (Adjusted > 0) return $"{Adjusted} of {layers} {(Adjusted == 1 ? "was" : "were")} adjusted to fit the portal.";
@@ -80,16 +103,28 @@ public static class StyleReport
 
     public static Summary Summarize(IEnumerable<(string Layer, StyleTranslation Style)> layers)
     {
-        int total = 0, same = 0, adjusted = 0, look = 0;
-        foreach (var (_, t) in layers)
+        int total = 0, same = 0;
+        var adjusted = new List<string>();
+        var look = new List<string>();
+        var areas = new List<string>();
+        foreach (var (name, t) in layers)
         {
             total++;
-            if (t.Report.Any(r => r.Fit == Fit.NotCarried)) look++;
-            else if (t.Report.Any(r => r.Fit == Fit.Approximated)) adjusted++;
+            if (t.Report.Any(r => r.Fit == Fit.NotCarried)) look.Add(name);
+            else if (t.Report.Any(r => r.Fit == Fit.Approximated))
+            {
+                adjusted.Add(name);
+                foreach (var a in t.Report.Where(r => r.Fit == Fit.Approximated).Select(r => r.Area.ToLowerInvariant()))
+                    if (!areas.Contains(a)) areas.Add(a);
+            }
             else same++;
         }
-        return new Summary(total, same, adjusted, look);
+        return new Summary(total, same, adjusted.Count, look.Count, adjusted, look, areas);
     }
+
+    /// <summary>Said after a publish when Pro's layer groups were flattened: the portal map lists the layers one after another.</summary>
+    public static string GroupsNote(IReadOnlyCollection<string> groups) => groups.Count == 0 ? "" :
+        $"Layer groups in Pro ({string.Join(", ", groups.Take(5))}{(groups.Count > 5 ? $" and {groups.Count - 5} more" : "")}) are not carried over. The portal map lists their layers one after another.";
 
     /// <summary>Said after a publish when a layer was already on the portal and the map points at it.</summary>
     public static string ReusedNote(IReadOnlyCollection<string> names) => names.Count == 0 ? "" :

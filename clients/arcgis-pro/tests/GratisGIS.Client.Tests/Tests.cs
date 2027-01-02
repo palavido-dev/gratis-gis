@@ -968,11 +968,11 @@ public class SharingTests
         var pub = await api.UnreadableForAccessAsync("m1", "public");
         Assert.Equal(new[] { "b", "c" }, pub.Select(x => x.Id).ToArray());
         Assert.Empty(await api.UnreadableForAccessAsync("m1", "private"));
-        Assert.StartsWith("Anyone on the internet cannot open these layers", SharingApi.UnreadableAccessNote("public", pub));
-        Assert.StartsWith("Everyone in your organization cannot open this layer", SharingApi.UnreadableAccessNote("org", org));
+        Assert.StartsWith("Some layers stay closed to everyone on the internet, so people there would see the map without them: ", SharingApi.UnreadableAccessNote("public", pub));
+        Assert.StartsWith("One layer stays closed to your organization, so people there would see the map without it: ", SharingApi.UnreadableAccessNote("org", org));
         var lines = await api.AccessLinesAsync("m1", "public");
         Assert.Single(lines);
-        Assert.StartsWith("Not done: Anyone on the internet", lines[0]);
+        Assert.StartsWith("Not done: Some layers stay closed to everyone on the internet", lines[0]);
         Assert.Empty(await api.AccessLinesAsync("m1", "private"));
     }
 

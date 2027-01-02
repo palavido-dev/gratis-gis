@@ -94,6 +94,39 @@ public class StylePublishTests
         Assert.Equal("4 layers: 2 came across the same, 1 adjusted, 1 needs a look.", s.Headline);
     }
 
+    private static StyleTranslation WithArea(string area, Fit fit)
+    {
+        var t = new StyleTranslation();
+        t.Report.Add(new ReportLine(area, fit, "x"));
+        return t;
+    }
+
+    [Fact]
+    public void TheLineNamesTheLayersThatWereAdjustedAndWhatWasAdjusted()
+    {
+        var s = StyleReport.Summarize(new[] { ("Parks", WithArea("Symbols", Fit.Approximated)), ("Roads", WithArea("Labels", Fit.Approximated)), ("Trails", With(Fit.Carried)) });
+        Assert.Equal("Parks and Roads were adjusted to fit the portal (symbols, labels). The details say how.", s.Line);
+        Assert.Equal("Parks was adjusted to fit the portal (symbols). The details say how.", StyleReport.Summarize(new[] { ("Parks", WithArea("Symbols", Fit.Approximated)), ("Trails", With(Fit.Carried)) }).Line);
+    }
+
+    [Fact]
+    public void TheLineNamesTheLayersThatNeedALookAndCapsLongLists()
+    {
+        var many = Enumerable.Range(1, 5).Select(i => ($"L{i}", WithArea("Symbols", Fit.NotCarried))).ToArray();
+        Assert.Equal("L1, L2, L3 and 2 more need a look.", StyleReport.Summarize(many).Line);
+        var mixed = StyleReport.Summarize(new[] { ("A", WithArea("Labels", Fit.NotCarried)), ("B", WithArea("Symbols", Fit.Approximated)) });
+        Assert.Equal("A needs a look. B was adjusted to fit the portal (symbols). The details say how.", mixed.Line);
+        Assert.Equal("All 2 layers came across as they are.", StyleReport.Summarize(new[] { ("A", With(Fit.Carried)), ("B", With(Fit.Carried)) }).Line);
+    }
+
+    [Fact]
+    public void LayerGroupsFlattenedOnPublishAreNamed()
+    {
+        Assert.Equal("", StyleReport.GroupsNote(Array.Empty<string>()));
+        Assert.Equal("Layer groups in Pro (Water, Roads) are not carried over. The portal map lists their layers one after another.", StyleReport.GroupsNote(new[] { "Water", "Roads" }));
+        Assert.Contains("and 2 more)", StyleReport.GroupsNote(Enumerable.Range(1, 7).Select(i => "G" + i).ToArray()));
+    }
+
     [Fact]
     public void TheHeadlineHandlesOneLayerAndNoLayers()
     {

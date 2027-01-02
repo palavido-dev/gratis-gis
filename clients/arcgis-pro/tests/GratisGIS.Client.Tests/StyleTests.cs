@@ -284,6 +284,15 @@ public class StyleTests
         AssertSaid(t, Fit.Approximated, "Symbols", "below Pro's lowest break (10)");
     }
 
+    [Theory]
+    [InlineData("-1.79769313486232E+308")]
+    [InlineData("-1.7976931348623157e308")]
+    public void NoLowerLimitIsNotSaidAsANumber(string none)
+    {
+        var t = CimStyle.Translate(GradedPolygon.Replace("\"minimumBreak\": 0", "\"minimumBreak\": " + none));
+        Assert.DoesNotContain(t.Report, r => r.Detail.Contains("lowest break"));
+    }
+
     [Fact]
     public void ALabelHaloIsOnlyDrawnWhenProHasAHaloSymbol()
     {

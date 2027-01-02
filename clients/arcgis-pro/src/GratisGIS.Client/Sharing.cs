@@ -206,14 +206,18 @@ public sealed class SharingApi
 
     /// <summary>The words shown when a map's layers cannot be opened by everyone it is being opened to.</summary>
     public static string UnreadableAccessNote(string access, IReadOnlyList<UnreadableLayer> layers) =>
-        UnreadableNote(string.Equals(access, "public", StringComparison.OrdinalIgnoreCase) ? "the public" : "your organization", layers)
-            .Replace("People in the public", "Anyone on the internet").Replace("People in your organization", "Everyone in your organization");
+        layers.Count == 0 ? "" :
+        $"{(layers.Count == 1 ? "One layer stays" : "Some layers stay")} closed to {(string.Equals(access, "public", StringComparison.OrdinalIgnoreCase) ? "everyone on the internet" : "your organization")}, "
+        + $"so people there would see the map without {(layers.Count == 1 ? "it" : "them")}: " + TitleList(layers) + ".";
+
+    private static string TitleList(IReadOnlyList<UnreadableLayer> layers) =>
+        string.Join(", ", layers.Take(5).Select(l => l.Title)) + (layers.Count > 5 ? $" and {layers.Count - 5} more" : "");
 
     /// <summary>The words shown when a map's layers cannot be opened by the group that is getting the map.</summary>
     public static string UnreadableNote(string groupName, IReadOnlyList<UnreadableLayer> layers) =>
         layers.Count == 0 ? "" :
         $"People in {groupName} cannot open {(layers.Count == 1 ? "this layer" : "these layers")} the map uses, so they would see the map without {(layers.Count == 1 ? "it" : "them")}: "
-        + string.Join(", ", layers.Take(5).Select(l => l.Title)) + (layers.Count > 5 ? $" and {layers.Count - 5} more" : "") + ".";
+        + TitleList(layers) + ".";
 
     /// <summary>
     /// Which of these items (layers already on the portal) the group could not open. Asked BEFORE a map is published, so the person decides first.
