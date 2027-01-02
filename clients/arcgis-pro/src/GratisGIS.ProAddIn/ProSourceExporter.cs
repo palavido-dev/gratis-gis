@@ -31,15 +31,7 @@ internal sealed class ProSourceExporter : ISourceExporter
     {
         if (await QueuedTask.Run(() => (int)layer.GetSelection().GetCount()).ConfigureAwait(false) > 0)
             throw new SourceExportException($"\"{layer.Name}\" has features selected. The export takes every feature of the layer, so clear the selection first. Nothing was exported.");
-        var estimate = await QueuedTask.Run(() =>
-        {
-            using var fc = layer.GetFeatureClass();
-            using var def = fc.GetDefinition();
-            var shape = def.GetShapeType();
-            var facts = def.GetFields().Where(f => f.FieldType != FieldType.Geometry)
-                .Select(f => new FieldFacts(f.Name, MoveCheckReader.Kind(f.FieldType), f.Length, f.Precision, f.Scale)).ToList();
-            return (long?)ExportEstimate.Bytes(fc.GetCount(), facts, shape != GeometryType.Unknown, shape == GeometryType.Point);
-        }).ConfigureAwait(false);
+        var estimate = await EstimateBytesAsync(layer).ConfigureAwait(false);
         var name = ClassNameFor(layer.Name);
         return await SourceExport.RunAsync(new ProSourceExporter(layer), Path.GetTempPath(), name, estimate, FreeBytes, progress, ct).ConfigureAwait(false);
     }
@@ -79,6 +71,18 @@ internal sealed class ProSourceExporter : ISourceExporter
                 list.Add(new FieldDefinition(f.Name, f.AliasName, MoveCheckReader.Kind(f.FieldType), f.Length, f.Precision, f.Scale, f.IsNullable, dom, drop) { NotCarried = notCarried });
             }
             return list;
+        });
+
+    /// <summary>A rough size of the zipped export from the layer's own row count and fields (see <see cref="ExportEstimate"/>), read before anything is exported.</summary>
+    public static Task<long?> EstimateBytesAsync(FeatureLayer layer) =>
+        QueuedTask.Run(() =>
+        {
+            using var fc = layer.GetFeatureClass();
+            using var def = fc.GetDefinition();
+            var shape = def.GetShapeType();
+            var facts = def.GetFields().Where(f => f.FieldType != FieldType.Geometry)
+                .Select(f => new FieldFacts(f.Name, MoveCheckReader.Kind(f.FieldType), f.Length, f.Precision, f.Scale)).ToList();
+            return (long?)ExportEstimate.Bytes(fc.GetCount(), facts, shape != GeometryType.Unknown, shape == GeometryType.Point);
         });
 
     private static long? FreeBytes(string folder)

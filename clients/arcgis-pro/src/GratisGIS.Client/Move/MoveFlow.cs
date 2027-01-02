@@ -14,7 +14,7 @@ public sealed record MoveFlowResult(MoveTargetLayer Target, CopyRunResult Copy, 
 
 /// <summary>
 /// The Pro-side steps of one move's copy, in order, with every refusal placed before the first thing is made: the gate, then the Copy screen's own
-/// rules (checked, ready, warnings accepted). Only then the schema export, the empty portal layer, the full export and the copy. The copy itself
+/// rules (checked, ready, warnings accepted), then the caller's pre-check (sizes against an estimate). Only then the schema export, the empty portal layer, the full export and the copy. The copy itself
 /// starts only through <see cref="MoveStart"/> (the caller's <c>start</c> calls it), which checks the gate, the screen and the sizes again.
 /// The export folders are removed on every way out, and a failure after the portal layer was made carries that layer.
 /// </summary>
@@ -26,12 +26,16 @@ public static class MoveFlow
         Func<SourceExportResult, CancellationToken, Task<MoveTargetLayer>> createTarget,
         Func<CancellationToken, Task<SourceExportResult>> exportAll,
         Func<MoveTargetLayer, SourceExportResult, CancellationToken, Task<CopyRunResult>> start,
-        MoveTargetLayer? existing = null, CancellationToken ct = default)
+        MoveTargetLayer? existing = null, CancellationToken ct = default,
+        Func<CancellationToken, Task>? preCheck = null)
     {
         ArgumentNullException.ThrowIfNull(gate);
         gate.Require();
         var buttons = CopyScreen.Buttons(screen, gate);
         if (!buttons.CanStart) throw new CopyNotAllowedException(buttons.WhyNotStart ?? "The copy cannot start.");
+
+        // A check that can refuse on sizes known before anything is exported (the free space, the storage left, the upload limit against an estimate).
+        if (preCheck is not null) await preCheck(ct).ConfigureAwait(false);
 
         var target = existing;
         IReadOnlyList<string> notes = Array.Empty<string>();

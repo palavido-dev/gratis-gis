@@ -241,6 +241,7 @@ internal sealed class MovePaneViewModel : DockPane
 internal sealed class LayerRow : INotifyPropertyChanged
 {
     private readonly Func<LayerRow, Task> _recheck;
+    private bool _copying;
     public event PropertyChangedEventHandler? PropertyChanged;
     private void Raise(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 
@@ -251,6 +252,14 @@ internal sealed class LayerRow : INotifyPropertyChanged
         foreach (var f in result.Infos) Details.Add(f.Title);
         ShowLayerCommand = new RelayCommand(ShowLayer);
         CheckAgainCommand = new RelayCommand(async () => await _recheck(this));
+        // One copy at a time per layer: the flag is set before the first await, so a second press while the first is running does nothing.
+        CopyCommand = new RelayCommand(async () =>
+        {
+            if (_copying) return;
+            _copying = true; CommandManager.InvalidateRequerySuggested();
+            try { await MoveCopy.RunAsync(this); }
+            finally { _copying = false; CommandManager.InvalidateRequerySuggested(); }
+        }, () => !_copying && MoveCopy.WhyNot(this) is null);
     }
 
     public FeatureLayer Layer { get; }
@@ -264,12 +273,17 @@ internal sealed class LayerRow : INotifyPropertyChanged
     public bool HasDetails => Details.Count > 0;
     public ICommand ShowLayerCommand { get; }
     public ICommand CheckAgainCommand { get; }
+    public ICommand CopyCommand { get; }
+    /// <summary>The copy button shows only when the move is switched on, and says why it is off when it is.</summary>
+    public bool CopyShown => MoveSwitch.Gate.IsOn;
+    public string? CopyWhyNot => MoveCopy.WhyNot(this);
+    public bool ShowCopyWhyNot => CopyShown && CopyWhyNot is { Length: > 0 };
 
     /// <summary>A choice was recorded or taken back: every issue and the chip are read again.</summary>
     internal void ChoicesChanged()
     {
         foreach (var i in Issues) i.Reread();
-        Raise(nameof(State)); Raise(nameof(StateText)); Raise(nameof(Tone)); Raise(nameof(AutomationName));
+        Raise(nameof(State)); Raise(nameof(StateText)); Raise(nameof(Tone)); Raise(nameof(AutomationName)); Raise(nameof(CopyWhyNot)); Raise(nameof(ShowCopyWhyNot));
     }
 
     /// <summary>The words and the look of the status chip. The word is always there, so the colour never carries the meaning alone.</summary>

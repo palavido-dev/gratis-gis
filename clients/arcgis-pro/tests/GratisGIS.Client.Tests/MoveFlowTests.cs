@@ -105,4 +105,33 @@ public class MoveFlowTests : IDisposable
         Assert.Equal("item1", ex.Target.ItemId);
         Assert.DoesNotContain("start", r.Calls);
     }
+
+    [Fact]
+    public void Explain_names_the_reason_and_says_the_layer_stays()
+    {
+        var m = CopyScreen.Explain(new MoveFlowException(Target, new SourceExportException("The drive is full.")));
+        Assert.Equal(MessageKind.Error, m.Kind);
+        Assert.Contains("drive is full", m.Text);
+        Assert.Contains("\"Parcels\" stays", m.NextStep);
+        Assert.Equal(MessageKind.Info, CopyScreen.Explain(new MoveFlowException(Target, new OperationCanceledException("x"))).Kind);
+        Assert.Contains("Nothing was copied", CopyScreen.Explain(new MoveTargetException("no")).NextStep);
+    }
+
+    [Fact]
+    public async Task A_pre_check_that_refuses_exports_and_makes_nothing()
+    {
+        var r = new Rig();
+        await Assert.ThrowsAsync<MoveSizesException>(() => MoveFlow.RunAsync(On, Ready(), r.Schema(this), r.Create, r.All(this), r.Start, null, default,
+            _ => throw new MoveSizesException(new[] { new SizeFinding("quota-short", true, "Not enough storage.") })));
+        Assert.Empty(r.Calls);
+    }
+
+    [Fact]
+    public async Task The_pre_check_runs_after_the_gate_and_screen_rules()
+    {
+        var ran = false;
+        var r = new Rig();
+        await Assert.ThrowsAsync<MoveNotEnabledException>(() => MoveFlow.RunAsync(new MoveGate(), Ready(), r.Schema(this), r.Create, r.All(this), r.Start, null, default, _ => { ran = true; return Task.CompletedTask; }));
+        Assert.False(ran);
+    }
 }
