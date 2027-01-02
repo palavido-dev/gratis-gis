@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+using System.Globalization;
+using System.Text.Json;
+
+namespace GratisGIS.Client;
+
+/// <summary>One test of a portal layer filter, such as "Status = Open".</summary>
+public sealed record FilterClause(string Field, string Op, string Value);
+
+/// <summary>A portal layer filter: every test must match ("all") or at least one ("any").</summary>
+public sealed record LayerFilter(string Combinator, IReadOnlyList<FilterClause> Clauses);
+
+/// <summary>What a portal map says about when and which features of a layer show: its filter and its zoom limits.</summary>
+public sealed record LayerLook(LayerFilter? Filter, double? MinZoom, double? MaxZoom)
+{
+    public bool IsEmpty => Filter is null && MinZoom is null && MaxZoom is null;
+
+    /// <summary>Reads the filter and scale of a portal map layer entry. Anything that is not clearly there is left out.</summary>
+    public static LayerLook? Read(JsonElement entry)
+    {
+        LayerFilter? filter = null;
+        if (entry.TryGetProperty("filter", out var f) && f.ValueKind == JsonValueKind.Object && f.TryGetProperty("clauses", out var cs) && cs.ValueKind == JsonValueKind.Array && cs.GetArrayLength() > 0)
+        {
+            var list = new List<FilterClause>();
+            foreach (var c in cs.EnumerateArray())
+            {
+                string? S(string n) => c.ValueKind == JsonValueKind.Object && c.TryGetProperty(n, out var v) ? v.ValueKind == JsonValueKind.String ? v.GetString() : v.ValueKind == JsonValueKind.Number ? v.GetRawText() : null : null;
+                list.Add(new FilterClause(S("field") ?? "", S("op") ?? "", S("value") ?? ""));
+            }
+            var comb = f.TryGetProperty("combinator", out var cb) && cb.ValueKind == JsonValueKind.String ? cb.GetString() ?? "all" : "all";
+            filter = new LayerFilter(comb, list);
+        }
+        double? min = null, max = null;
+        if (entry.TryGetProperty("scale", out var sc) && sc.ValueKind == JsonValueKind.Object)
+        {
+            if (sc.TryGetProperty("minZoom", out var mn) && mn.ValueKind == JsonValueKind.Number) min = mn.GetDouble();
+            if (sc.TryGetProperty("maxZoom", out var mx) && mx.ValueKind == JsonValueKind.Number) max = mx.GetDouble();
+        }
+        var look = new LayerLook(filter, min, max);
+        return look.IsEmpty ? null : look;
+    }
+}
+
+/// <summary>A field of the layer as Pro sees it.</summary>
+public sealed record LayerField(string Name, string? Alias, bool Numeric);
+
+/// <summary>The where clause for Pro, or the plain reason the filter cannot be copied. Never both.</summary>
+public sealed record FilterOutcome(string? Where, string? Problem);
+
+/// <summary>
+/// A portal filter as a definition query for the layer in Pro. A filter that cannot be said exactly is not applied at all and the reason is
+/// returned: half of one would show more than the portal map shows. A field that is not known for certain is not a match.
+/// </summary>
+public static class FilterToSql
+{
+    public static FilterOutcome Translate(LayerFilter filter, IReadOnlyList<LayerField> fields)
+    {
+        if (filter.Clauses.Count == 0) return new FilterOutcome(null, null);
+        if (filter.Combinator is not ("all" or "any")) return new FilterOutcome(null, $"the filter joins its tests with \"{filter.Combinator}\", which Pro cannot copy");
+        var parts = new List<string>();
+        foreach (var c in filter.Clauses)
+        {
+            var matches = fields.Where(f => string.Equals(f.Name, c.Field, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (matches.Count == 0) matches = fields.Where(f => f.Alias is not null && string.Equals(f.Alias, c.Field, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (matches.Count != 1 || !Column(matches[0].Name)) return Fail($"the field \"{c.Field}\" could not be found on the layer in Pro");
+            var f = matches[0];
+            var col = f.Name;
+            var raw = c.Value ?? "";
+            var isNumber = double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var num) && double.IsFinite(num) && raw.Trim().Length > 0;
+            switch (c.Op)
+            {
+                case "==":
+                case "!=":
+                {
+                    if (f.Numeric && !isNumber) return Fail($"\"{c.Field}\" is a number field but the filter compares it to \"{raw}\"");
+                    var lit = f.Numeric ? num.ToString("R", CultureInfo.InvariantCulture) : Quote(raw);
+                    // "is not" includes features with no value; SQL <> does not.
+                    parts.Add(c.Op == "==" ? $"{col} = {lit}" : $"({col} <> {lit} OR {col} IS NULL)");
+                    break;
+                }
+                case ">": case ">=": case "<": case "<=":
+                    if (!f.Numeric) return Fail($"\"{c.Field}\" is a text field, and the portal compares text as numbers here");
+                    if (!isNumber) return Fail($"\"{raw}\" is not a number");
+                    parts.Add($"{col} {c.Op} {num.ToString("R", CultureInfo.InvariantCulture)}");
+                    break;
+                case "contains":
+                    parts.Add($"UPPER({col}) LIKE UPPER({Quote("%" + Escape(raw) + "%")}) ESCAPE '\\'");
+                    break;
+                case "not-contains":
+                    parts.Add($"({col} IS NULL OR UPPER({col}) NOT LIKE UPPER({Quote("%" + Escape(raw) + "%")}) ESCAPE '\\')");
+                    break;
+                case "is-null": parts.Add($"{col} IS NULL"); break;
+                case "is-not-null": parts.Add($"{col} IS NOT NULL"); break;
+                default: return Fail($"the \"{c.Op}\" test cannot be copied");
+            }
+        }
+        var glue = filter.Combinator == "any" ? " OR " : " AND ";
+        return new FilterOutcome(parts.Count == 1 ? parts[0] : string.Join(glue, parts.Select(p => "(" + p + ")")), null);
+    }
+
+    private static FilterOutcome Fail(string why) => new(null, why);
+    private static string Quote(string s) => "'" + s.Replace("'", "''") + "'";
+    private static string Escape(string s) => s.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
+    private static bool Column(string n) => n.Length > 0 && char.IsLetter(n[0]) && n.All(ch => char.IsLetterOrDigit(ch) || ch == '_') && n.All(ch => ch < 128);
+}
+
+/// <summary>The portal's zoom limits for a layer as the scale limits Pro uses. Pro's min scale is the zoomed out end.</summary>
+public static class ScaleLimits
+{
+    /// <summary>Zero means no limit, which is what Pro calls it too.</summary>
+    public static (double MinScale, double MaxScale) ForZoom(double? minZoom, double? maxZoom, double latitudeDeg) =>
+        (minZoom is > 0 ? MapOpen.ScaleForZoom(minZoom.Value, latitudeDeg) : 0,
+         maxZoom is > 0 and < 22 ? MapOpen.ScaleForZoom(maxZoom.Value, latitudeDeg) : 0);
+}
+
+/// <summary>What to set on one opened layer in Pro, and what could not be set (with the reason).</summary>
+public sealed record LookToApply(string? Where, double MinScale, double MaxScale, IReadOnlyList<string> Problems)
+{
+    public static LookToApply For(LayerLook? look, IReadOnlyList<LayerField> fields, double? latitude)
+    {
+        if (look is null) return new LookToApply(null, 0, 0, Array.Empty<string>());
+        var problems = new List<string>();
+        string? where = null;
+        if (look.Filter is { } f)
+        {
+            var o = FilterToSql.Translate(f, fields);
+            if (o.Problem is not null) problems.Add("filter not copied: " + o.Problem);
+            else where = o.Where;
+        }
+        double min = 0, max = 0;
+        if (look.MinZoom is not null || look.MaxZoom is not null)
+        {
+            if (latitude is null) problems.Add("zoom limits not copied: the map has no center to work the scale from");
+            else (min, max) = ScaleLimits.ForZoom(look.MinZoom, look.MaxZoom, latitude.Value);
+        }
+        return new LookToApply(where, min, max, problems);
+    }
+}

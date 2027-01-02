@@ -17,6 +17,20 @@ namespace GratisGIS.ProAddIn;
 /// </summary>
 internal static class OpenMapInPro
 {
+    /// <summary>The fields of the opened layer as Pro sees them. If they cannot be read the list is empty, and no field then counts as found.</summary>
+    private static IReadOnlyList<LayerField> FieldsOf(FeatureLayer layer)
+    {
+        try
+        {
+            using var fc = layer.GetFeatureClass();
+            using var def = fc.GetDefinition();
+            return def.GetFields().Select(f => new LayerField(f.Name, f.AliasName,
+                f.FieldType is ArcGIS.Core.Data.FieldType.Integer or ArcGIS.Core.Data.FieldType.SmallInteger or ArcGIS.Core.Data.FieldType.BigInteger
+                    or ArcGIS.Core.Data.FieldType.Double or ArcGIS.Core.Data.FieldType.Single)).ToList();
+        }
+        catch (Exception) { return Array.Empty<LayerField>(); }
+    }
+
     public static async Task RunAsync(PortalSession session, ItemSummary item, Action<string> status, CancellationToken ct)
     {
         var client = session.Client ?? throw new PortalException("You are not signed in.");
@@ -34,6 +48,8 @@ internal static class OpenMapInPro
         var pane = await FrameworkApplication.Panes.CreateMapPaneAsync(map);
         var failed = new List<SkippedLayer>();
         var failedKeys = new List<OpenLayer>();
+        var notApplied = new List<SkippedLayer>();
+        var latitude = plan.View?.Latitude;
         await QueuedTask.Run(() =>
         {
             // Layers are added at the top, so the bottom one goes first and the portal's top layer ends up on top.
@@ -61,6 +77,15 @@ internal static class OpenMapInPro
                     continue;
                 }
                 if (r.Layer.Opacity < 1) made.SetTransparency((1 - r.Layer.Opacity) * 100);
+                // The portal's filter and zoom limits. What cannot be said exactly is left off and named in the result.
+                if (r.Layer.Look is { } look)
+                {
+                    var apply = LookToApply.For(look, FieldsOf(made), latitude);
+                    if (apply.Where is not null) made.SetDefinitionQuery(apply.Where);
+                    if (apply.MinScale > 0) made.SetMinScale(apply.MinScale);
+                    if (apply.MaxScale > 0) made.SetMaxScale(apply.MaxScale);
+                    foreach (var problem in apply.Problems) notApplied.Add(new SkippedLayer(r.Layer.Title, problem));
+                }
             }
         });
         if (failed.Count == resolved.Count)
@@ -80,10 +105,15 @@ internal static class OpenMapInPro
             });
             if (cam is not null) await view.ZoomToAsync(cam, TimeSpan.Zero);
         }
-        var all = new MapOpenPlan(plan.Title, plan.Layers.Where(l => !failedKeys.Contains(l)).ToList(), skipped.Concat(failed).ToList(), plan.View, plan.Lost);
+        var all = new MapOpenPlan(plan.Title, plan.Layers.Where(l => !failedKeys.Contains(l)).ToList(), skipped.Concat(failed).ToList(), plan.View, plan.Lost, notApplied);
         // Nothing to decide when it all opened: Pro's own notification says so. A window only when a layer did not open.
         if (all.NeedsWindow)
-            GgUi.Tell(all.Headline(), $"{all.Skipped.Count} layer{(all.Skipped.Count == 1 ? " was" : "s were")} not opened.", all.Report(), Tone.Warn, string.Join("; ", all.Skipped.Take(3).Select(x => $"{x.Title}: {x.Reason}")));
+        {
+            var line = new List<string>();
+            if (all.Skipped.Count > 0) line.Add($"{all.Skipped.Count} layer{(all.Skipped.Count == 1 ? " was" : "s were")} not opened.");
+            if (all.NotApplied.Count > 0) line.Add($"{all.NotApplied.Count} filter or zoom limit{(all.NotApplied.Count == 1 ? "" : "s")} could not be copied.");
+            GgUi.Tell(all.Headline(), string.Join(" ", line), all.Report(), Tone.Warn, string.Join("; ", all.Skipped.Concat(all.NotApplied).Take(3).Select(x => $"{x.Title}: {x.Reason}")));
+        }
         else GgUi.Notify(all.NoticeTitle(), all.Notice());
     }
 }
