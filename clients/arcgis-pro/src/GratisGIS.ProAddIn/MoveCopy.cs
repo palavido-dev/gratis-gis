@@ -25,6 +25,8 @@ internal static class MoveSwitch
 /// </summary>
 internal static class MoveCopy
 {
+    // Layers being copied right now, by layer address. It outlives a row, so "Check again" (a new row) cannot start a second copy of the same layer.
+    private static readonly HashSet<string> Running = new(StringComparer.Ordinal);
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(30) };
 
     private static string Folder(string name) => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GratisGIS", "ArcGISPro", name);
@@ -38,6 +40,16 @@ internal static class MoveCopy
     {
         try { return File.Exists(TargetsFile) ? JsonSerializer.Deserialize<Dictionary<string, Remembered>>(File.ReadAllText(TargetsFile)) ?? new() : new(); }
         catch (Exception) { return new(); }
+    }
+
+    private static void ForgetTarget(string key)
+    {
+        try
+        {
+            var all = LoadTargets();
+            if (all.Remove(key)) File.WriteAllText(TargetsFile, JsonSerializer.Serialize(all));
+        }
+        catch (Exception) { }
     }
 
     private static void SaveTarget(string key, MoveTargetLayer t)
@@ -80,14 +92,16 @@ internal static class MoveCopy
         });
         if (hasAttachments) { GgUi.Tell("This layer has attachments", "Photos are not copied yet, so this layer stays where it is.", "The copy would leave its attachments behind. It is switched on once the photo step has passed its tests."); return; }
 
+        lock (Running) { if (!Running.Add(row.Layer.URI)) { GgUi.Tell("This layer is already being copied", "Wait for that copy to finish."); return; } }
         if (!GgUi.Ask($"Copy {row.LayerName} to GratisGIS?", "This makes a new private layer in GratisGIS. Your SDE data is only read, never changed.",
                 "The layer is exported to a temporary file geodatabase in WGS84, checked against the source, sent to the portal and copied in one step. If the free space, the portal's storage or the upload limit cannot be read, nothing starts.",
-                "Copy", "Not now")) return;
+                "Copy", "Not now")) { lock (Running) Running.Remove(row.Layer.URI); return; }
 
         var dialog = new ArcGIS.Desktop.Framework.Threading.Tasks.ProgressDialog($"Copying {row.LayerName}", "Copy stopped. Your SDE data was not changed.", 100, true);
         var source = new ArcGIS.Desktop.Framework.Threading.Tasks.CancelableProgressorSource(dialog);
         dialog.Show();
         var progress = new Progress<(double Fraction, string Message)>(p => { source.Progressor.Value = (uint)Math.Clamp(p.Fraction * 100, 0, 100); source.Progressor.Message = p.Message; });
+        string? key = null;
         try
         {
             var ct = source.Progressor.CancellationToken;
@@ -98,7 +112,7 @@ internal static class MoveCopy
                 new FileCopyRunMemory(Folder("copyruns")), me.Id);
             var defs = await ProSourceExporter.ReadFieldDefinitionsAsync(row.Layer);
             var identity = await LayerExport.SourceIdentityAsync(row.Layer) ?? row.Layer.URI;
-            var key = CopyRunner.NormalizePortal(client.PortalUrl) + "|" + me.Id + "|" + identity;
+            key = CopyRunner.NormalizePortal(client.PortalUrl) + "|" + me.Id + "|" + identity;
             MoveTargetLayer? existing = LoadTargets().TryGetValue(key, out var r0) ? new MoveTargetLayer(r0.ItemId, r0.LayerId, r0.Title) : null;
             var estimate = await ProSourceExporter.EstimateBytesAsync(row.Layer);
 
@@ -111,7 +125,7 @@ internal static class MoveCopy
                     cc => ReadSizesAsync(client, new FileInfo(export.ZipPath).Length, export.ZipPath, cc), progress, null, c),
                 existing, ct,
                 // The same sizes against the estimate, before anything is exported or made: a layer that cannot fit is turned away at once.
-                MoveStart.SizeGate(cc => ReadSizesAsync(client, estimate, Path.GetTempPath(), cc)));
+                EarlySizes(client, estimate));
 
             dialog.Hide();
             var notes = result.TargetNotes.Count == 0 ? null : string.Join("\n", result.TargetNotes);
@@ -121,12 +135,24 @@ internal static class MoveCopy
         catch (Exception ex)
         {
             dialog.Hide();
+            // A remembered layer that the portal no longer has, or that this person may no longer change, is forgotten so the next try makes a new one.
+            if (key is not null && ex is MoveFlowException { InnerException: PortalException { StatusCode: 403 or 404 } }) ForgetTarget(key);
             var m = CopyScreen.Explain(ex);
             if (m.Kind == MessageKind.Info) GgUi.Tell(m.Text, m.NextStep ?? "");
             else GgUi.Tell("The copy did not finish", m.Text, m.NextStep);
         }
-        finally { (source as IDisposable)?.Dispose(); (dialog as IDisposable)?.Dispose(); }
+        finally { lock (Running) Running.Remove(row.Layer.URI); (source as IDisposable)?.Dispose(); (dialog as IDisposable)?.Dispose(); }
     }
+
+    /// <summary>The sizes checked against the estimate, before anything is exported. A stop here says the export's size is an estimate; the real size is checked again at the copy.</summary>
+    private static Func<CancellationToken, Task> EarlySizes(PortalClient client, long? estimate) => async ct =>
+    {
+        try { await MoveStart.SizeGate(c => ReadSizesAsync(client, estimate, Path.GetTempPath(), c))(ct).ConfigureAwait(false); }
+        catch (MoveSizesException e)
+        {
+            throw new MoveSizesException(e.Stops.Select(x => new SizeFinding(x.Code, x.Stops, x.Message + " (The size of the export is an estimate at this point; it is checked again with the real size.)")).ToList());
+        }
+    };
 
     /// <summary>Every size read now, each one null when it could not be read (which stops the copy). The export's own size is the file just made.</summary>
     private static async Task<SizeFacts> ReadSizesAsync(PortalClient client, long? exportBytes, string pathOnDrive, CancellationToken ct)
