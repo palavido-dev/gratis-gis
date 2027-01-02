@@ -91,7 +91,6 @@ internal static class SharingDialog
         void Rebuild()
         {
             groupRows.Children.Clear();
-            results.Children.Clear();
             if (selected.Count == 0 && groupsProblem is null) groupRows.Children.Add(GgUi.Line("Not shared with any of your groups.", true, 2));
             foreach (var id in selected)
             {
