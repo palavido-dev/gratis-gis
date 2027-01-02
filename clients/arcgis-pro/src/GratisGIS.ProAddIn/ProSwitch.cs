@@ -25,6 +25,8 @@ internal static class ProSwitch
 
     // What a switch leaves behind so it can be undone: where the old connection was saved and where the portal layer is. Kept per map layer. Nothing secret.
     internal sealed record SwitchedLayer(string ItemId, string LayerId, string Title, string RunId, string ServiceUrl, int Number, string SavedFile, string DefinitionQuery, string LayerName);
+    private static byte[] Protect(byte[] b) => System.Security.Cryptography.ProtectedData.Protect(b, null, System.Security.Cryptography.DataProtectionScope.CurrentUser);
+    private static byte[] Unprotect(byte[] b) => System.Security.Cryptography.ProtectedData.Unprotect(b, null, System.Security.Cryptography.DataProtectionScope.CurrentUser);
     private static string SwitchedFile => Path.Combine(Folder, "switched.json");
 
     private static Dictionary<string, SwitchedLayer> LoadSwitched()
@@ -83,16 +85,15 @@ internal static class ProSwitch
             var plan = SwitchPlans.ForSwitchBack(sw.LayerName, state.RunId == sw.RunId ? state.State : null, edits, File.Exists(sw.SavedFile), null, DateTimeOffset.UtcNow);
             if (!plan.Allowed) { GgUi.Tell($"{sw.LayerName} cannot be switched back yet", plan.Blocks.FirstOrDefault() ?? plan.Summary, string.Join("\n", plan.Blocks)); return; }
             if (!edits.IsNone)
-            { GgUi.Tell("The layer in GratisGIS has changed since the copy", "Exporting the changes made in GratisGIS before switching back is not built in this version, so the layer stays as it is. Nothing was changed."); return; }
+            { GgUi.Tell("The layer in GratisGIS has changed since the copy", "Switching back now would lose the edits made in GratisGIS, and sending them back to SDE is not built in this version. The layer stays as it is. The number of edits is not available yet. Nothing was changed."); return; }
 
             // The old connection, read back from the file it was saved to. A file that cannot be read means nothing is changed.
-            var saved = JsonDocument.Parse(await File.ReadAllTextAsync(sw.SavedFile, ct)).RootElement;
-            var oldJson = saved.TryGetProperty("connection", out var cj) && cj.ValueKind == JsonValueKind.String ? cj.GetString() : null;
-            if (string.IsNullOrWhiteSpace(oldJson)) { GgUi.Tell("The saved old connection could not be read", "Nothing was changed.", sw.SavedFile); return; }
+            var oldJson = SavedConnection.Read(await File.ReadAllTextAsync(sw.SavedFile, ct), Unprotect);
+            if (string.IsNullOrWhiteSpace(oldJson)) { GgUi.Tell("The saved old connection could not be opened", "It can only be opened by the same Windows account on the same PC that switched the layer. Nothing was changed.", sw.SavedFile); return; }
             var oldConn = CIMObject.FromJson(oldJson) as CIMDataConnection;
             if (oldConn is null) { GgUi.Tell("The saved old connection could not be read", "Nothing was changed.", sw.SavedFile); return; }
 
-            if (!GgUi.Ask($"Switch {sw.LayerName} back to SDE?", plan.Summary, string.Join("\n", plan.Steps.Select(s => "• " + s.Text).Concat(plan.Warnings)), "Switch back", "Not now")) return;
+            if (!GgUi.Ask($"Switch {sw.LayerName} back to SDE?", plan.Summary, string.Join("\n", plan.Steps.Select(s => "• " + s.Text).Concat(plan.Warnings).Append("• Switching back works from the same Windows account on the same PC that switched the layer.")), "Switch back", "Not now")) return;
 
             var nowFile = Path.Combine(Folder, $"{sw.ItemId}-{sw.LayerId}-copy-{DateTime.UtcNow:yyyyMMddHHmmss}.json");
             string? nowText = null;
@@ -103,10 +104,10 @@ internal static class ProSwitch
                     // What the layer points at now (the GratisGIS copy) is kept too, so the switch back can itself be undone.
                     current = await QueuedTask.Run(() => row.Layer.GetDataConnection());
                     Directory.CreateDirectory(Folder);
-                    nowText = JsonSerializer.Serialize(new { layer = sw.LayerName, layerUri = row.Layer.URI, connection = current?.ToJson(), savedAt = DateTimeOffset.UtcNow });
+                    nowText = SavedConnection.Build(sw.LayerName, row.Layer.URI, current?.ToJson() ?? "", null, DateTimeOffset.UtcNow, Protect);
                     await File.WriteAllTextAsync(nowFile, nowText, c);
                 },
-                ReadBackOldConnection: async c => current is not null && nowText is not null && string.Equals(await File.ReadAllTextAsync(nowFile, c), nowText, StringComparison.Ordinal),
+                ReadBackOldConnection: async c => current is not null && nowText is not null && string.Equals(await File.ReadAllTextAsync(nowFile, c), nowText, StringComparison.Ordinal) && SavedConnection.Read(nowText, Unprotect) == current.ToJson(),
                 PortalStateStillAllows: async c => (await api.GetAsync(sw.ItemId, sw.LayerId, c)) is { State: MoveState.Switched } a && a.RunId == sw.RunId,
                 Repoint: async c =>
                 {
@@ -197,7 +198,7 @@ internal static class ProSwitch
             var serviceUrl = FeatureServer.ServiceUrl(client.PortalUrl, verified.ItemId, verified.Title);
 
             if (!GgUi.Ask($"Switch {row.LayerName} to GratisGIS?", plan.Summary,
-                    string.Join("\n", plan.Steps.Select(s => "• " + s.Text).Concat(plan.Warnings)), "Switch", "Not now")) return;
+                    string.Join("\n", plan.Steps.Select(s => "• " + s.Text).Concat(plan.Warnings).Append("• The old connection is saved protected, so switching back works only from this Windows account on this PC.")), "Switch", "Not now")) return;
 
             CIMDataConnection? old = null;
             string? savedText = null;
@@ -207,10 +208,10 @@ internal static class ProSwitch
                 {
                     old = await QueuedTask.Run(() => row.Layer.GetDataConnection());
                     Directory.CreateDirectory(Folder);
-                    savedText = JsonSerializer.Serialize(new { layer = row.LayerName, layerUri = row.Layer.URI, connection = old?.ToJson(), definitionQuery = query, savedAt = DateTimeOffset.UtcNow });
+                    savedText = SavedConnection.Build(row.LayerName, row.Layer.URI, old?.ToJson() ?? "", query, DateTimeOffset.UtcNow, Protect);
                     await File.WriteAllTextAsync(savedFile, savedText, c);
                 },
-                ReadBackOldConnection: async c => old is not null && savedText is not null && string.Equals(await File.ReadAllTextAsync(savedFile, c), savedText, StringComparison.Ordinal),
+                ReadBackOldConnection: async c => old is not null && savedText is not null && string.Equals(await File.ReadAllTextAsync(savedFile, c), savedText, StringComparison.Ordinal) && SavedConnection.Read(savedText, Unprotect) == old.ToJson(),
                 PortalStateStillAllows: async c => (await new MoveApi(client).GetAsync(verified.ItemId, verified.LayerId, c)) is { State: MoveState.Verified } a && a.RunId == verified.RunId,
                 Repoint: c => QueuedTask.Run(() =>
                 {
