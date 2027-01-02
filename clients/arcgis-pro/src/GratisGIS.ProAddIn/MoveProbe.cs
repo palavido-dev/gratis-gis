@@ -49,7 +49,7 @@ internal static class MoveProbe
             var variants = new List<(string Label, string? Name, string? Id)> { ("default (none named)", null, null) };
             foreach (var o in src.Options.Take(3))
                 if (StepEnvName(o.Name) is { Length: > 0 } n) variants.Add(($"named {n}", n, o.Identity));
-            var index = 0;
+            var index = 0; _firstExport = null;
             foreach (var v in variants)
             {
                 index++;
@@ -81,6 +81,9 @@ internal static class MoveProbe
         return (i > 0 ? stepName[..i] : stepName).Trim();
     }
 
+    // The first variant's exported vertices by global id, so every later variant can be compared with it directly.
+    private static Dictionary<string, List<(double X, double Y)>>? _firstExport;
+
     private static async Task RunVariantAsync(FeatureLayer layer, string work, int n, string? stepName, string? id, string oid, string gid, SpatialReference? srcSr, Action<string> L)
     {
         var folder = Path.Combine(work, "v" + n);
@@ -111,6 +114,22 @@ internal static class MoveProbe
             var exp = new Dictionary<string, Geometry>(StringComparer.Ordinal);
             using (var c = exported.Search(null, false))
                 while (c.MoveNext()) { using var r = c.Current; if (r is Feature f && f.GetShape() is { } s) exp[Key(r[egid])] = s; }
+
+            // Compare this export with the first one, vertex by vertex: this shows whether a named transformation changed the export at all.
+            var mine = new Dictionary<string, List<(double X, double Y)>>(StringComparer.Ordinal);
+            foreach (var kv in exp) if (Points(kv.Value) is { } pts) mine[kv.Key] = pts;
+            if (n == 1 || _firstExport is null) _firstExport = mine;
+            else
+            {
+                double dx = 0, dy = 0, lat0 = 0; int same = 0, diff = 0;
+                foreach (var kv in mine)
+                {
+                    if (!_firstExport.TryGetValue(kv.Key, out var f0) || f0.Count != kv.Value.Count) { diff++; continue; }
+                    for (var i = 0; i < f0.Count; i++) { dx = Math.Max(dx, Math.Abs(f0[i].X - kv.Value[i].X)); dy = Math.Max(dy, Math.Abs(f0[i].Y - kv.Value[i].Y)); lat0 = f0[i].Y; }
+                    same++;
+                }
+                L($"This export against the first export ({same} rows matched by global id, {diff} could not be): largest difference x {dx.ToString("R", CultureInfo.InvariantCulture)} degrees, y {dy.ToString("R", CultureInfo.InvariantCulture)} degrees (about {Math.Max(dx * Math.Cos(lat0 * Math.PI / 180), dy) * 111_320:0.######} m).");
+            }
 
             ProjectionTransformation? tr = null;
             if (id is not null && srcSr is not null)
