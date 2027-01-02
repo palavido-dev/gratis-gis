@@ -143,6 +143,11 @@ internal static class MoveCopy
                         // The files are listed and hashed once here. The table's own size column can be 0 or stale (tables loaded by scripts), so the real lengths
                         // are summed and the sizes are checked again with them, before anything is copied.
                         var files = await attach.ListAsync(cc);
+                        // A file that could not be read has no hash: found here, before the rows are replaced, not by the photo step after.
+                        var unreadable = files.Where(f => f.Sha256 is null).ToList();
+                        if (unreadable.Count > 0)
+                            throw new PhotosStoppedException(unreadable.Take(10).Select(f => $"Record {f.ObjectId}: the file {f.FileName} could not be read from the source. Nothing was copied.")
+                                .Concat(unreadable.Count > 10 ? new[] { $"And {unreadable.Count - 10} more files that could not be read." } : Array.Empty<string>()).ToList()) { BeforeAnythingCopied = true };
                         await PhotoMover.PreflightAsync(new OneListing(files), AttachmentLimit.For(GratisModule.Current.Session.Info), cc);
                         await MoveStart.SizeGate(c2 => ReadSizesAsync(client, new FileInfo(export.ZipPath).Length, files.Sum(f => f.SizeBytes), export.ZipPath, c2))(cc);
                     } : null),
