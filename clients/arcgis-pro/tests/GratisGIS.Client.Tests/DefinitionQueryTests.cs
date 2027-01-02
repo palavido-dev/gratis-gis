@@ -13,6 +13,8 @@ public class DefinitionQueryTests
         ["SIZE"] = new("SIZE", QueryFieldKind.WholeNumber),
         ["AREA"] = new("AREA", QueryFieldKind.Number),
         ["NAME"] = new("NAME", QueryFieldKind.Other),
+        ["LABEL"] = new("label_text", QueryFieldKind.Text),
+        ["KIND"] = new("KIND", QueryFieldKind.Text),
     };
 
     private static QueryTranslation T(string? where) => DefinitionQueryTranslator.Translate(where, Fields);
@@ -22,6 +24,42 @@ public class DefinitionQueryTests
     {
         Assert.Equal("", T(null).Where);
         Assert.Equal("", T("  ").Where);
+    }
+
+    [Theory]
+    [InlineData("LABEL = 'Open'", "\"label_text\" = 'Open'")]
+    [InlineData("label <> 'Open'", "\"label_text\" <> 'Open'")]
+    [InlineData("LABEL != 'O''Brien'", "\"label_text\" <> 'O''Brien'")]
+    [InlineData("LABEL = ''", "\"label_text\" = ''")]
+    [InlineData("LABEL IN ('Open', 'Closed')", "\"label_text\" IN ('Open', 'Closed')")]
+    [InlineData("label in('a','b','c')", "\"label_text\" IN ('a', 'b', 'c')")]
+    [InlineData("LABEL = 'a AND b (c);'", "\"label_text\" = 'a AND b (c);'")]
+    [InlineData("LABEL = 'Open' AND KIND IN ('x') AND SIZE > 3", "\"label_text\" = 'Open' AND \"KIND\" IN ('x') AND \"SIZE\" > 3")]
+    [InlineData("LABEL = 'a' OR KIND = 'b'", "\"label_text\" = 'a' OR \"KIND\" = 'b'")]
+    public void Text_values_are_carried_as_they_were_written(string where, string expected) => Assert.Equal(expected, T(where).Where);
+
+    [Theory]
+    [InlineData("LABEL LIKE 'O%'")]
+    [InlineData("LABEL = 'Open")]
+    [InlineData("LABEL NOT IN ('a')")]
+    [InlineData("LABEL IN (1, 2)")]
+    [InlineData("LABEL IN ('a', 1)")]
+    [InlineData("LABEL IN ()")]
+    [InlineData("LABEL = 3")]
+    [InlineData("SIZE = 'a'")]
+    [InlineData("NAME = 'a'")]
+    [InlineData("LABEL IS NULL")]
+    [InlineData("UPPER(LABEL) = 'A'")]
+    [InlineData("(LABEL = 'a' OR KIND = 'b') AND SIZE > 1")]
+    [InlineData("LABEL = 'a' AND KIND = 'b' OR SIZE > 1")]
+    [InlineData("LABEL = N'a'")]
+    [InlineData("LABEL = 'a' -- note")]
+    [InlineData("LABEL = KIND")]
+    public void Other_text_queries_are_still_refused(string where)
+    {
+        var t = T(where);
+        Assert.False(t.Ok);
+        Assert.Contains("not switched", t.Why);
     }
 
     [Theory]
@@ -45,7 +83,7 @@ public class DefinitionQueryTests
     [InlineData("A = 1 AND B = 2 OR C = 3")]               // mixed
     [InlineData("(SIZE = 1 OR SIZE = 2) AND AREA > 3")]    // brackets
     [InlineData("UPPER(NAME) = 'X'")]                      // function
-    [InlineData("NAME = 'Open'")]                          // text is compared differently by the two sides
+    [InlineData("NAME = 'Open'")]                          // NAME is not a text field in this copy
     [InlineData("NAME = ''")]
     [InlineData("NAME LIKE '%oak%'")]
     [InlineData("SIZE IN (1, 2)")]

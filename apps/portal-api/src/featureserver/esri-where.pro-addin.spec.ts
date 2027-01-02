@@ -20,6 +20,15 @@ describe('where clauses sent by the Pro add-in', () => {
     expect(parseEsriWhere('"AGE" IS NOT NULL')).toMatchObject({ t: 'null', negated: true, field: { name: 'AGE' } });
   });
 
+  it('reads text comparisons and IN lists with quoted names and doubled quotes', () => {
+    expect(parseEsriWhere("\"STATUS\" = 'Open'")).toMatchObject({ t: 'cmp', op: '=', field: { name: 'STATUS' }, value: { kind: 'string', value: 'Open' } });
+    expect(parseEsriWhere("\"STATUS\" <> 'O''Brien'")).toMatchObject({ t: 'cmp', op: '<>', value: { kind: 'string', value: "O'Brien" } });
+    expect(parseEsriWhere("\"STATUS\" = ''")).toMatchObject({ t: 'cmp', value: { kind: 'string', value: '' } });
+    expect(parseEsriWhere("\"KIND\" IN ('a', 'b', 'c')")).toMatchObject({ t: 'in', negated: false, values: [{ value: 'a' }, { value: 'b' }, { value: 'c' }] });
+    expect(parseEsriWhere("\"STATUS\" = 'Open' AND \"KIND\" IN ('x') AND \"SIZE\" > 3")).toMatchObject({ t: 'and' });
+    expect(parseEsriWhere("\"STATUS\" = 'a AND b (c);'")).toMatchObject({ t: 'cmp', value: { value: 'a AND b (c);' } });
+  });
+
   it('reads fields named like words of the language', () => {
     expect(parseEsriWhere('"DATE" = 5')).toMatchObject({ t: 'cmp', field: { name: 'DATE' } });
     expect(parseEsriWhere('"IN" > 1 AND "NOT" < 9 AND "AND" IS NULL')).toMatchObject({ t: 'and' });
