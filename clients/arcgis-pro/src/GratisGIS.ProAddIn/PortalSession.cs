@@ -50,7 +50,7 @@ internal sealed class PortalSession
     /// <summary>How long Pro waits for the browser to come back. People do take a few minutes, and the code is only used once they are back.</summary>
     public static readonly TimeSpan SignInWait = TimeSpan.FromMinutes(10);
     /// <summary>Plain text steps of each sign-in, with no token or code. Attach it to a report about signing in.</summary>
-    public static readonly GratisGIS.Client.Auth.SignInLog SignInLog = new(Path.Combine(Dir, "signin.log"));
+    public static readonly GratisGIS.Client.Auth.SignInLog SignInLog = new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GratisGIS", "ProAddIn", "signin.log"));
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(10) };
     private readonly DpapiTokenStore _store = new();
     private OAuthCredential? _oauth;
