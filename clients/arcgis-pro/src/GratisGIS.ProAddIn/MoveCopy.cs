@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // UNVERIFIED against ArcGIS Pro: written from the Pro SDK reference without Pro to compile in. Off unless the move gate is opened (see MoveSwitch).
 using System.Text.Json;
+using ArcGIS.Core.Data;
 using ArcGIS.Desktop.Framework.Threading.Tasks;
 using ArcGIS.Desktop.Mapping;
 using GratisGIS.Client;
@@ -210,11 +211,30 @@ internal static class MoveCopy
             dialog.Show();
             var notCarried = (await ProSourceExporter.ReadFieldDefinitionsAsync(row.Layer)).Where(d => d.Drop).Select(d => d.Name).ToList();
             var source = await ProSourceLayer.CreateAsync(row.Layer, ExportGrid, row.Choices.DatumStep, notCarried);
-            // Dates need the zone they were entered in, which the copy does not apply yet: a layer with dates reads as "cannot compare" for those rows, never as equal.
-            var outcome = await new CheckRun(new RowHashClient(client)).RunAsync(source, target.ItemId, target.LayerId, source.Plan.Kinds,
-                source.HasShapes ? ExportGrid : null, null, null, new CopyIdentity(saved.RunId, saved.JobId!), ct);
+            // The copy applies no time zone to dates (the export writes them as Pro holds them), so the check reads them as UTC. If the portal holds the same instants the rows match;
+            // if it holds anything else they read as different, never as equal. The report says so, because it is a reading, not a finding about the person's data.
+            var hasDates = source.Plan.Kinds.Values.Any(k => k is HashKind.DateTime or HashKind.OffsetDateTime);
+            var offsets = hasDates ? new OffsetWriter(TimeZoneInfo.Utc) : null;
+            // Rows whose shape hashes differ are settled vertex by vertex: the source read with the same datum step as the export, the portal's shapes as they are stored.
+            FeatureClass? fc = null;
+            CheckOutcome outcome;
+            try
+            {
+                IShapeChecker? shapes = null;
+                if (source.HasShapes)
+                {
+                    fc = await QueuedTask.Run(() => row.Layer.GetFeatureClass());
+                    var reader = await ProShapeReader.CreateAsync(fc, source.Transformation);
+                    var exportName = source.Transformation is null ? ShapeTransformation.None : ProShapeReader.Identify(source.Transformation);
+                    shapes = new ShapeFallback(reader, new PortalShapeReader(client, target.ItemId, target.LayerId), ShapeCompare.Degrees, 0.01, exportName);
+                }
+                outcome = await new CheckRun(new RowHashClient(client)).RunAsync(source, target.ItemId, target.LayerId, source.Plan.Kinds,
+                    source.HasShapes ? ExportGrid : null, offsets, shapes, new CopyIdentity(saved.RunId, saved.JobId!), ct);
+            }
+            finally { if (fc is not null) await QueuedTask.Run(() => fc.Dispose()); }
             dialog.Hide();
             var lines = outcome.Lines().ToList();
+            if (hasDates) lines.Insert(0, "Dates and times were read as UTC, because the copy applies no time zone of its own. This is a reading of the check, not a choice you made.");
             if (outcome.Report is { } rep) lines.AddRange(rep.NotPartOfCheck());
             var ok = outcome.Report?.AllMatch == true;
             GgUi.Tell(ok ? $"The copy of {row.LayerName} matches the source" : outcome.Report is null ? "The check did not finish" : "The check found differences", ok ? "Every row matches. Nothing was recorded." : "Nothing was recorded.", string.Join("\n", lines));
