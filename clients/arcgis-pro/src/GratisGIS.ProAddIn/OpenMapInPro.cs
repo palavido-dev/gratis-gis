@@ -78,9 +78,17 @@ internal static class OpenMapInPro
                 }
                 if (r.Layer.Opacity < 1) made.SetTransparency((1 - r.Layer.Opacity) * 100);
                 // The portal's filter and zoom limits. What cannot be said exactly is left off and named in the result.
+                var fields = r.Layer.Look is not null || r.Layer.Colors is not null ? FieldsOf(made) : Array.Empty<LayerField>();
+                if (r.Layer.Colors is { } colors)
+                {
+                    var plan2 = ColorsToApply.For(colors, fields);
+                    try { OpenMapColors.Apply(made, colors, plan2); }
+                    catch (Exception ex) { notApplied.Add(new SkippedLayer(r.Layer.Title, "colors not copied: " + ex.Message)); }
+                    foreach (var problem in plan2.Problems) notApplied.Add(new SkippedLayer(r.Layer.Title, problem));
+                }
                 if (r.Layer.Look is { } look)
                 {
-                    var apply = LookToApply.For(look, FieldsOf(made), latitude);
+                    var apply = LookToApply.For(look, fields, latitude);
                     if (apply.Where is not null) made.SetDefinitionQuery(apply.Where);
                     if (apply.MinScale > 0) made.SetMinScale(apply.MinScale);
                     if (apply.MaxScale > 0) made.SetMaxScale(apply.MaxScale);
@@ -111,7 +119,7 @@ internal static class OpenMapInPro
         {
             var line = new List<string>();
             if (all.Skipped.Count > 0) line.Add($"{all.Skipped.Count} layer{(all.Skipped.Count == 1 ? " was" : "s were")} not opened.");
-            if (all.NotApplied.Count > 0) line.Add($"{all.NotApplied.Count} filter or zoom limit{(all.NotApplied.Count == 1 ? "" : "s")} could not be copied.");
+            if (all.NotApplied.Count > 0) line.Add($"{all.NotApplied.Count} thing{(all.NotApplied.Count == 1 ? "" : "s")} could not be copied.");
             GgUi.Tell(all.Headline(), string.Join(" ", line), all.Report(), Tone.Warn, string.Join("; ", all.Skipped.Concat(all.NotApplied).Take(3).Select(x => $"{x.Title}: {x.Reason}")));
         }
         else GgUi.Notify(all.NoticeTitle(), all.Notice());

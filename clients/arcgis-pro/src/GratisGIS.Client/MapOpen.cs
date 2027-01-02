@@ -6,7 +6,7 @@ namespace GratisGIS.Client;
 /// <summary>A data layer of a portal map that Pro can draw, in the map's order (first is the top).</summary>
 /// <param name="LayerKey">The layer's id inside the dataset, or null when an older map does not say (then the portal's numbering decides, and only when that is certain).</param>
 /// <param name="GroupId">The id of the group entry the layer sits in, or null.</param>
-public sealed record OpenLayer(string Title, string ItemId, string? LayerKey, bool Visible, double Opacity, string? Group, string? GroupId = null, bool GroupVisible = true, LayerLook? Look = null);
+public sealed record OpenLayer(string Title, string ItemId, string? LayerKey, bool Visible, double Opacity, string? Group, string? GroupId = null, bool GroupVisible = true, LayerLook? Look = null, LayerColors? Colors = null);
 
 /// <summary>A layer of the portal map that is not opened, with the reason in plain words.</summary>
 public sealed record SkippedLayer(string Title, string Reason);
@@ -53,7 +53,8 @@ public sealed record MapOpenPlan(string Title, IReadOnlyList<OpenLayer> Layers, 
             lines.Add("These could not be copied, so the layer shows everything it has:");
             lines.AddRange(NotApplied.Select(s => $"  {s.Title}: {s.Reason}"));
         }
-        lines.Add("Came across: the layer order and groups, what is on or off, transparency, filters, zoom limits and the starting view.");
+        lines.Add("Came across: the layer order and groups, what is on or off, transparency, filters, zoom limits, colors and the starting view.");
+        lines.Add("Colors are close to the portal's, not identical.");
         if (Lost.Count > 0) lines.Add("Not shown in Pro: " + JoinWords(Lost) + ".");
         lines.Add("The portal map keeps everything.");
         return string.Join("\n", lines);
@@ -108,7 +109,7 @@ public static class MapOpen
                 var visible = !(e.TryGetProperty("visible", out var v) && v.ValueKind == JsonValueKind.False);
                 var gid = Str(e, "groupId");
                 var known = gid is not null && groups.TryGetValue(gid, out var gt);
-                layers.Add(new OpenLayer(name, item, string.IsNullOrEmpty(key) ? null : key, visible, opacity, known ? groups[gid!].Title : null, known ? gid : null, !known || groups[gid!].Visible, LayerLook.Read(e)));
+                layers.Add(new OpenLayer(name, item, string.IsNullOrEmpty(key) ? null : key, visible, opacity, known ? groups[gid!].Title : null, known ? gid : null, !known || groups[gid!].Visible, LayerLook.Read(e), LayerColors.Read(e)));
             }
         OpenView? view = null;
         if (data.ValueKind == JsonValueKind.Object && data.TryGetProperty("center", out var c) && c.ValueKind == JsonValueKind.Array && c.GetArrayLength() == 2
@@ -129,12 +130,18 @@ public static class MapOpen
     {
         var lost = new List<string>();
         if (data.ValueKind != JsonValueKind.Object) return lost;
-        bool labels = false, popups = false, marks = false, styled = false;
+        bool labels = false, popups = false, marks = false, icons = false, extrusion = false, dashes = false;
         if (data.TryGetProperty("layers", out var list) && list.ValueKind == JsonValueKind.Array)
             foreach (var e in list.EnumerateArray())
             {
                 if (e.ValueKind != JsonValueKind.Object || Source(e) is not { } src || Str(src, "kind") != "data-layer") continue;
-                styled = true;
+                var geometry = Str(e, "legendGeometry");
+                if (e.TryGetProperty("style", out var stl) && stl.ValueKind == JsonValueKind.Object)
+                {
+                    if (geometry == "point" && stl.TryGetProperty("point", out var sp) && Str(sp, "symbol") == "icon") icons = true;
+                    if (geometry == "polygon" && stl.TryGetProperty("polygon", out var sg) && sg.TryGetProperty("extrusion", out var ex) && ex.ValueKind == JsonValueKind.Object && ex.TryGetProperty("enabled", out var exe) && exe.ValueKind == JsonValueKind.True) extrusion = true;
+                    if (geometry == "line" && stl.TryGetProperty("line", out var sl) && Str(sl, "dashStyle") is { } ds && ds != "solid") dashes = true;
+                }
                 if (e.TryGetProperty("labels", out var l) && l.ValueKind == JsonValueKind.Object && l.TryGetProperty("enabled", out var le) && le.ValueKind == JsonValueKind.True) labels = true;
                 if (e.TryGetProperty("popup", out var p) && p.ValueKind == JsonValueKind.Object)
                 {
@@ -146,7 +153,9 @@ public static class MapOpen
                 }
                 if (e.TryGetProperty("interactions", out var ia) && ia.ValueKind == JsonValueKind.Object && ia.TryGetProperty("editingEnabled", out var ee) && ee.ValueKind == JsonValueKind.True) marks = true;
             }
-        if (styled) lost.Add("symbols and colors");
+        if (icons) lost.Add("icons");
+        if (dashes) lost.Add("line dashes");
+        if (extrusion) lost.Add("3D extrusion");
         if (labels) lost.Add("labels");
         if (popups) lost.Add("pop-ups");
         if (marks) lost.Add("field marks");
