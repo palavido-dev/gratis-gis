@@ -1,6 +1,6 @@
 {
   "name": "gratis-gis",
-  "version": "2.7.5",
+  "version": "2.8.0",
   "private": true,
   "description": "Self-hosted GIS portal, native iPhone and Android field apps, and QGIS plugin for teams leaving ArcGIS Online seat costs. Portal, sharing, field collection, and QGIS. Built on Postgres, PostGIS, and MapLibre.",
   "keywords": [
