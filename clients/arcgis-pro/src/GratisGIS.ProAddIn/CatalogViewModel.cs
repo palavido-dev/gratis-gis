@@ -170,7 +170,7 @@ internal sealed class CatalogViewModel : DockPane
 
     private async Task SignInAsync(CancellationToken ct)
     {
-        Status = "Finish signing in in your browser...";
+        Status = $"Finish signing in in your browser. Pro waits up to {GratisGIS.Client.Auth.OAuthClient.Describe(PortalSession.SignInWait)}...";
         await Session.SignInWithBrowserAsync(PortalAddress, ct);
         await SearchAsync(null, ct);
     }
