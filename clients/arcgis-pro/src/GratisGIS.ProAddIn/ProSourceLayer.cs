@@ -33,6 +33,8 @@ internal sealed class ProSourceLayer : ISourceLayer
     public bool HasTrueCurves => _sawCurves;
     public IReadOnlyList<string> LeftOutFields => _plan.LeftOut;
     public CheckFieldPlan Plan => _plan;
+    /// <summary>The datum transformation the shapes are projected with (null when the layer is already in WGS84). The vertex check reads the source with this same one.</summary>
+    public ProjectionTransformation? Transformation => _transformation;
 
     /// <summary>
     /// The source as the check reads it. <paramref name="stepIdentity"/> is the datum step the person chose (as Pro's transformation is identified), or null when Pro picks
