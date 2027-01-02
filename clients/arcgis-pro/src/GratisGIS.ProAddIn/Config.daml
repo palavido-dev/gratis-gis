@@ -47,7 +47,6 @@
         </group>
         <group id="GratisGIS_PortalGroup" caption="Portal" appearsOnAddInTab="false" condition="gratis_signed_in_condition">
           <button refID="GratisGIS_ShowCatalog" size="large" />
-          <button refID="GratisGIS_SignOut" size="large" />
         </group>
         <group id="GratisGIS_PublishGroup" caption="Publish" appearsOnAddInTab="false" condition="gratis_signed_in_condition">
           <button refID="GratisGIS_PublishLayer" size="large" />
@@ -69,10 +68,6 @@
         <button id="GratisGIS_SignIn" caption="Sign in" className="SignInButton" loadOnClick="true"
                 smallImage="Images\SignIn16.png" largeImage="Images\SignIn32.png">
           <tooltip heading="Sign in">Sign in to a GratisGIS portal. Opens the GratisGIS Catalog pane.</tooltip>
-        </button>
-        <button id="GratisGIS_SignOut" caption="Sign out" className="SignOutButton" loadOnClick="true"
-                smallImage="Images\SignOut16.png" largeImage="Images\SignOut32.png">
-          <tooltip heading="Sign out">Sign out of the portal and remove this computer's saved sign-in.</tooltip>
         </button>
         <button id="GratisGIS_PublishLayer" condition="esri_mapping_mapPane" caption="Publish layer" className="PublishLayerButton" loadOnClick="true"
                 smallImage="Images\PublishLayer16.png" largeImage="Images\PublishLayer32.png">

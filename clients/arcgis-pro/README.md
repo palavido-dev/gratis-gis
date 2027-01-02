@@ -57,7 +57,9 @@ A layer is never matched when it has a filter (definition query), hidden fields,
 
 ## Look and feel
 
-The ribbon, catalog panel and publish dialog follow Pro's light or dark theme (the choice is read when the pane or dialog opens). While nobody is signed in the ribbon shows only **Sign in**; once signed in it shows Catalog, Sign out and the Publish buttons. Publishing sends the whole layer by default, with a choice to send only the selected features. A layer filter (definition query) always applies.
+In the catalog, every item has a "..." button at the right of its row and the same menu on right-click (or the Menu key). The menu lists only what applies to that item, with the main action first ("Add to map" for a layer, "Open in Pro" for a map); double-click or Enter does the main action. The note about signing in to Pro appears only for a layer that is not shared with everyone, and only until one layer has been added.
+
+The ribbon, catalog panel and publish dialog follow Pro's light or dark theme (the choice is read when the pane or dialog opens). While nobody is signed in the ribbon shows only **Sign in**; once signed in it shows Catalog and the Publish buttons (Sign out is in the menu at the right of the account row in the catalog pane, away from the working buttons, because the ribbon cannot pin a button to its right edge). Publishing sends the whole layer by default, with a choice to send only the selected features. A layer filter (definition query) always applies.
 
 Left out for now: item thumbnails. Most portal thumbnails are SVG, which WPF cannot draw, so catalog rows use a type icon instead.
 
@@ -66,5 +68,7 @@ Left out for now: item thumbnails. Most portal thumbnails are SVG, which WPF can
 Browser sign-in uses the Keycloak client `arcgis-pro-addin` (public, PKCE, loopback redirect). It is optional: an operator turns it on with `ENABLE_ARCGIS_PRO_ADDIN=1` when running `infra/deploy.sh`, which creates the client and adds it to the token allowlist (see `docs/auth-model.md`). Without it, sign in with a personal API key, which works on every portal.
 
 Everything else goes through the existing API: `/api/items`, `/api/ingest/stage`, import jobs, the ArcGIS-compatible FeatureServer, and `/api/users/me/api-keys`.
+
+Pro waits up to 10 minutes for the browser to come back. If the wait ends, or the portal turns the sign-in code down, the message says which and what the portal said, and the pane goes back to the Sign in button. Each sign-in writes its steps (with no token, code or state value) to `%LOCALAPPDATA%\\GratisGIS\\ProAddIn\\signin.log`; attach that file to a report about signing in.
 
 Layers added to a Pro map are plain FeatureServer URLs, so no token is saved in the project. Pro signs in to them itself the first time (user name plus a personal API key as the password, the same prompt it shows for any secured service) and keeps that in its own credential store. Whether Pro renews that sign-in cleanly is something to confirm on the first test.
