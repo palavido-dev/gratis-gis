@@ -37,6 +37,9 @@ export type FeatureWriteNotice =
     }
   | { kind: 'delete'; geometries: ReadonlyArray<unknown> };
 
+/** Thrown inside a flush that was abandoned because shutdown gave up waiting for it. Never reaches a caller. */
+class FlushAbandoned extends Error {}
+
 /**
  * Work owed to one item, accumulated between flushes. Only envelopes
  * are kept, never geometries, so a sustained edit session costs a
@@ -111,6 +114,8 @@ export class ItemBboxRefreshService implements OnModuleInit {
   private readonly inFlight = new Map<string, Promise<void>>();
   /** Set once shutdown starts; later writes can no longer be flushed. */
   private closing = false;
+  /** Set when shutdown stopped waiting and is about to close the database: a flush still running must not start another query. */
+  private abandoned = false;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -194,6 +199,10 @@ export class ItemBboxRefreshService implements OnModuleInit {
     this.lastFlushAt.set(itemId, Date.now());
     const run = this.apply(itemId, work)
       .catch((err: unknown) => {
+        if (err instanceof FlushAbandoned) {
+          this.log.warn(`bbox refresh for item=${itemId} was stopped because shutdown did not wait for it; an extent recompute (Admin > Housekeeping) will correct it`);
+          return;
+        }
         this.log.warn(
           `bbox refresh failed for item=${itemId}: ${
             err instanceof Error ? err.message : err
@@ -209,7 +218,7 @@ export class ItemBboxRefreshService implements OnModuleInit {
 
   onModuleInit(): void {
     // The database closes only after this has run (PrismaService).
-    this.prisma.registerShutdownDrain('item-bbox-refresh', () => this.drain());
+    this.prisma.registerShutdownDrain('item-bbox-refresh', () => this.drain(), () => this.abandon());
   }
 
   /**
@@ -242,6 +251,22 @@ export class ItemBboxRefreshService implements OnModuleInit {
       );
       await Promise.all(Array.from(this.inFlight.values()));
     }
+  }
+
+  /**
+   * Called when the drain did not finish in time and the database is about to close. A flush that is still running
+   * finishes the query it is in and starts no other, so nothing opens a new connection after the app is gone
+   * (in a test run that was "require a file after the Jest environment has been torn down").
+   */
+  abandon(): void {
+    this.closing = true;
+    this.abandoned = true;
+    for (const timer of this.timers.values()) clearTimeout(timer);
+    this.timers.clear();
+  }
+
+  private live(): void {
+    if (this.abandoned) throw new FlushAbandoned();
   }
 
   /** True while a flush is scheduled or work is waiting. */
@@ -296,6 +321,7 @@ export class ItemBboxRefreshService implements OnModuleInit {
    * old extent cannot lie strictly inside the shrunken one.
    */
   private async apply(itemId: string, work: PendingWork): Promise<void> {
+    this.live();
     const row = await this.prisma.item.findFirst({
       where: { id: itemId },
       select: { bbox: true },
@@ -336,6 +362,7 @@ export class ItemBboxRefreshService implements OnModuleInit {
    * and reset their stale clock. Same reasoning as LastUsageStamp.
    */
   private async writeBbox(id: string, bbox: Envelope | null): Promise<void> {
+    this.live();
     const value: number[] = bbox ?? [];
     await this.prisma.$executeRaw(Prisma.sql`
       UPDATE "item" SET bbox = ${value}::double precision[]
@@ -351,6 +378,7 @@ export class ItemBboxRefreshService implements OnModuleInit {
     id: string,
     grew: Envelope,
   ): Promise<Envelope | null> {
+    this.live();
     const [w, s, e, n] = grew;
     const rows = await this.prisma.$queryRaw<Array<{ bbox: number[] }>>(Prisma.sql`
       UPDATE "item"
@@ -389,6 +417,7 @@ export class ItemBboxRefreshService implements OnModuleInit {
     seedId: string,
     seedBbox: Envelope | null,
   ): Promise<void> {
+    this.live();
     const freshById = new Map<string, Envelope | null>();
     const seen = new Set<string>([seedId]);
     let frontier: RefScope[];
@@ -447,6 +476,7 @@ export class ItemBboxRefreshService implements OnModuleInit {
     },
     freshById: Map<string, Envelope | null>,
   ): Promise<void> {
+    this.live();
     const next = await this.computeBbox(row, freshById);
     freshById.set(row.id, next);
     if (!envelopesEqual(readStoredEnvelope(row.bbox), next)) {
@@ -471,6 +501,7 @@ export class ItemBboxRefreshService implements OnModuleInit {
     it: { id: string; type: string; data: unknown; orgId: string },
     freshById: Map<string, Envelope | null>,
   ): Promise<Envelope | null> {
+    this.live();
     if (it.type === 'data_layer') {
       const layers = readV3Layers(it.data);
       if (layers !== null) {
@@ -523,6 +554,7 @@ export class ItemBboxRefreshService implements OnModuleInit {
     refs: string[],
     freshById: Map<string, Envelope | null>,
   ): Promise<Envelope | null> {
+    this.live();
     let out: Envelope | null = null;
     const rows = await this.prisma.item.findMany({
       where: { id: { in: refs } },
@@ -565,6 +597,7 @@ export class ItemBboxRefreshService implements OnModuleInit {
    * TypeScript says web_app.
    */
   private async findReferencingItems(targetIds: string[]): Promise<string[]> {
+    this.live();
     if (targetIds.length === 0) return [];
     const contains = (shape: unknown): Prisma.Sql =>
       Prisma.sql`data_json @> ${JSON.stringify(shape)}::jsonb`;

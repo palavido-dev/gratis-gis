@@ -597,6 +597,29 @@ describe('ItemBboxRefreshService: shutdown', () => {
     expect(w.update).not.toHaveBeenCalled();
   });
 
+  it('a flush still running when shutdown gives up starts no further query', async () => {
+    const w = makeWorld(standardRows(), STANDARD_REFS);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const original = w.findFirst.getMockImplementation()!;
+    w.findFirst.mockImplementationOnce(async (args) => {
+      await gate;
+      return original(args);
+    });
+    w.service.noteFeatureWrite(LAYER, { kind: 'insert', geometries: [point(20, 5)] });
+    const queriesBefore = w.findFirst.mock.calls.length + w.findMany.mock.calls.length + w.$queryRaw.mock.calls.length;
+    // The drain timed out and the database is about to close.
+    w.service.abandon();
+    release();
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    const queriesAfter = w.findFirst.mock.calls.length + w.findMany.mock.calls.length + w.$queryRaw.mock.calls.length;
+    // Only the query that was already in the air ran; the grow step after it never started.
+    expect(queriesAfter).toBe(queriesBefore);
+    expect(w.$queryRaw).not.toHaveBeenCalled();
+    expect(w.update).not.toHaveBeenCalled();
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
   it('registers its drain with the database service, so the pool closes after it', () => {
     const register = jest.fn();
     const svc = new ItemBboxRefreshService(
@@ -604,6 +627,6 @@ describe('ItemBboxRefreshService: shutdown', () => {
       {} as unknown as DataLayerTablesService,
     );
     svc.onModuleInit();
-    expect(register).toHaveBeenCalledWith('item-bbox-refresh', expect.any(Function));
+    expect(register).toHaveBeenCalledWith('item-bbox-refresh', expect.any(Function), expect.any(Function));
   });
 });

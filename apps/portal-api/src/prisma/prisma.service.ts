@@ -117,6 +117,7 @@ export function splitPoolSizes(
 export class PrismaService extends PrismaClient implements OnModuleInit, OnApplicationShutdown {
   private readonly shutdownLog = new Logger('PrismaShutdown');
   private readonly drains = new Map<string, () => Promise<void>>();
+  private readonly abandons = new Map<string, () => void>();
   private readonly pgPool: Pool;
   private readonly poolMax: number;
   private readonly systemPool: Pool | undefined;
@@ -243,8 +244,9 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnAppli
    * ended. Nest gives no order between providers in one shutdown hook,
    * so this list is what makes "database closes last" true.
    */
-  registerShutdownDrain(name: string, drain: () => Promise<void>): void {
+  registerShutdownDrain(name: string, drain: () => Promise<void>, abandon?: () => void): void {
     this.drains.set(name, drain);
+    if (abandon) this.abandons.set(name, abandon);
   }
 
   /**
@@ -283,6 +285,10 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnAppli
     const outcome = await Promise.race([all, timedOut]);
     if (timer) clearTimeout(timer);
     if (outcome === 'timeout') {
+      // Tell each drain to stop starting new database work: the pool is about to close.
+      for (const [name, abandon] of this.abandons) {
+        try { abandon(); } catch (err) { this.shutdownLog.warn(`abandon ${name} failed: ${err instanceof Error ? err.message : err}`); }
+      }
       this.shutdownLog.warn(
         `shutdown drains did not finish in ${capMs} ms (${Array.from(this.drains.keys()).join(', ')}); closing the database anyway`,
       );
