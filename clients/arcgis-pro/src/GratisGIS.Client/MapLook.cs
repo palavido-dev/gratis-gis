@@ -11,9 +11,10 @@ public sealed record FilterClause(string Field, string Op, string Value);
 public sealed record LayerFilter(string Combinator, IReadOnlyList<FilterClause> Clauses);
 
 /// <summary>What a portal map says about when and which features of a layer show: its filter and its zoom limits.</summary>
-public sealed record LayerLook(LayerFilter? Filter, double? MinZoom, double? MaxZoom)
+/// <param name="NotCopied">What else narrows the features on the portal map that Pro cannot do (a time window, a boundary clip, a relate filter). Each is named, never dropped silently.</param>
+public sealed record LayerLook(LayerFilter? Filter, double? MinZoom, double? MaxZoom, IReadOnlyList<string>? NotCopied = null)
 {
-    public bool IsEmpty => Filter is null && MinZoom is null && MaxZoom is null;
+    public bool IsEmpty => Filter is null && MinZoom is null && MaxZoom is null && (NotCopied is null || NotCopied.Count == 0);
 
     /// <summary>Reads the filter and scale of a portal map layer entry. Anything that is not clearly there is left out.</summary>
     public static LayerLook? Read(JsonElement entry)
@@ -36,7 +37,11 @@ public sealed record LayerLook(LayerFilter? Filter, double? MinZoom, double? Max
             if (sc.TryGetProperty("minZoom", out var mn) && mn.ValueKind == JsonValueKind.Number) min = mn.GetDouble();
             if (sc.TryGetProperty("maxZoom", out var mx) && mx.ValueKind == JsonValueKind.Number) max = mx.GetDouble();
         }
-        var look = new LayerLook(filter, min, max);
+        var other = new List<string>();
+        if (entry.TryGetProperty("timeFilter", out var tf) && tf.ValueKind == JsonValueKind.Object) other.Add("time window not copied: Pro shows every feature whatever its time");
+        if (entry.TryGetProperty("boundaryFilterItemId", out var bf) && bf.ValueKind == JsonValueKind.String && !string.IsNullOrEmpty(bf.GetString())) other.Add("boundary clip not copied: Pro also shows features outside the boundary");
+        if (entry.TryGetProperty("source", out var src) && src.ValueKind == JsonValueKind.Object && src.TryGetProperty("via", out var via) && via.ValueKind == JsonValueKind.Object) other.Add("relate filter not copied: Pro also shows features the portal map leaves out");
+        var look = new LayerLook(filter, min, max, other);
         return look.IsEmpty ? null : look;
     }
 }
@@ -120,6 +125,7 @@ public sealed record LookToApply(string? Where, double MinScale, double MaxScale
     {
         if (look is null) return new LookToApply(null, 0, 0, Array.Empty<string>());
         var problems = new List<string>();
+        if (look.NotCopied is { Count: > 0 } nc) problems.AddRange(nc);
         string? where = null;
         if (look.Filter is { } f)
         {
