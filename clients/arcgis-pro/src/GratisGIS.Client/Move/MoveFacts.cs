@@ -41,6 +41,9 @@ public sealed record DomainFacts(string Name, DomainKind Kind, int ValueCount, i
 {
     /// <summary>The codes of a coded domain, as text. Null for a range domain or when not read.</summary>
     public IReadOnlyList<string>? Codes { get; init; }
+
+    /// <summary>Why this one list was not compared with the portal's (it could not be read, there is more than one of that name, or one differs only in capital letters). Null when it was compared. The other lists are still checked.</summary>
+    public string? NotComparedBecause { get; init; }
 }
 
 public sealed record PortalListMatch(string ItemId, string Title, bool SameValues, IReadOnlyList<string> OnlyInSource, IReadOnlyList<string> OnlyOnPortal);
