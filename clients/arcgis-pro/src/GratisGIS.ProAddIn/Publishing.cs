@@ -418,9 +418,11 @@ internal sealed class PublishMapButton : ProButton
                 onPortal.Add(new MapBuilder.MapLayer(pl.Name, k.ItemId, key0, true, 1.0, GratisGIS.Client.Style.StyleReport.TranslateSafely(null, 0)));
             }
             var dry = MapUpdate.Plan(stored.Data, onPortal, 0, 0, 0);
-            var collectionLine = found0.Count == 0 ? null
-                : $"{found0.Count} data collection{(found0.Count == 1 ? "" : "s")} follow{(found0.Count == 1 ? "s" : "")} this map. New layers are added without a field mark.";
-            preview = new UpdatePreview(dry.Added.Concat(toUpload).ToList(), dry.Kept.Count, collectionLine, found0.Count);
+            var added0 = dry.Added.Concat(toUpload).ToList();
+            // New layers are added with editing switched off, so collectors cannot edit them until it is turned on in the portal map.
+            var collectionLine = found0.Count == 0 || added0.Count == 0 ? null
+                : $"{found0.Count} data collection{(found0.Count == 1 ? "" : "s")} follow{(found0.Count == 1 ? "s" : "")} this map. Crews can't collect on new layers until you turn editing on for them in the portal map.";
+            preview = new UpdatePreview(added0, dry.Kept.Count, collectionLine, found0.Count);
         }
         await PublishDialog.RunAsync(update is null ? $"Publish map \"{view.Map.Name}\"" : update.Title, note, update?.Title ?? view.Map.Name, 0, async (choice, progress, ct) =>
         {
@@ -436,7 +438,7 @@ internal sealed class PublishMapButton : ProButton
                 if (!use.Known) throw new PortalException("Data collections that use this map could not be checked" + (use.Why is { Length: > 0 } w ? " (" + w + ")" : "") + ", so nothing was changed.");
                 // The window already said how many collections follow the map. Only a change since then is asked again.
                 if (use.Count > (preview?.CollectionCount ?? 0) && !GgUi.Ask("Update the map?", $"{use.Count} data collection{(use.Count == 1 ? "" : "s")} now follow{(use.Count == 1 ? "s" : "")} this map.",
-                        $"{string.Join(", ", use.Titles)}{(use.Count > use.Titles.Count ? " and more" : "")}. Layers already on the map keep their field marks. New layers are added without one.", "Update map", "Cancel"))
+                        $"{string.Join(", ", use.Titles)}{(use.Count > use.Titles.Count ? " and more" : "")}. Crews can't collect on new layers until you turn editing on for them in the portal map.", "Update map", "Cancel"))
                     throw new OperationCanceledException();
                 access = update.Access;
             }
@@ -466,7 +468,7 @@ internal sealed class PublishMapButton : ProButton
                     catch (PortalException ex) { throw new PortalException($"Could not check whether {gname} can open the layers already on the portal ({ex.Message}), so nothing was published."); }
                     if (closed.Count == 0) continue;
                     var ask = SharingApi.ExistingLayerAsk(gname, closed);
-                    if (GgUi.Ask(ask.Heading, ask.Line, ask.Details))
+                    if (GgUi.Ask(ask.Heading, ask.Line, ask.Details, ask.Yes, ask.No))
                         shareExistingFor.Add(gid);
                 }
             }
@@ -614,14 +616,21 @@ internal sealed class PublishMapButton : ProButton
 /// </summary>
 internal static class PublishReportWindow
 {
+    /// <summary>The lines an update always writes about what it did. They are in the report, and do not need a window by themselves.</summary>
+    private static bool Informational(string n) =>
+        n.StartsWith("Kept as they are", StringComparison.Ordinal) || n.StartsWith("Added at the top", StringComparison.Ordinal) || n.StartsWith("Nothing in the layer list", StringComparison.Ordinal)
+        || n.StartsWith("Styling on the portal was kept", StringComparison.Ordinal) || n.StartsWith("New layers (", StringComparison.Ordinal) || n.StartsWith("On the portal map but not in this Pro map", StringComparison.Ordinal);
+
     public static void Show(string headline, string mapTitle, IReadOnlyCollection<(string Layer, GratisGIS.Client.Style.StyleTranslation Style)> layers,
         IReadOnlyCollection<string> reused, IReadOnlyCollection<string> notes, IReadOnlyCollection<string>? uploaded = null)
     {
         var summary = GratisGIS.Client.Style.StyleReport.Summarize(layers);
         var full = GratisGIS.Client.Style.StyleReport.FullReport(mapTitle, layers, reused, notes, uploaded);
-        var styleLine = layers.Count == 0 ? "" : "Symbols, labels and pop-ups: " + summary.Headline;
+        var styleLine = layers.Count == 0 ? "" : "Symbols, labels and pop-ups: " + summary.Line;
         var notDone = notes.Where(n => n.StartsWith("Not done", StringComparison.Ordinal)).ToList();
-        if (summary.NeedsLook == 0 && notDone.Count == 0)
+        // Any note that is not part of the plain update summary is something the person should read (a reused copy, a layer left as it was, a restore warning).
+        var others = notes.Where(n => !n.StartsWith("Not done", StringComparison.Ordinal) && !Informational(n)).ToList();
+        if (summary.NeedsLook == 0 && notDone.Count == 0 && others.Count == 0)
         {
             GgUi.Notify("Map ready", headline + (styleLine.Length > 0 ? " " + styleLine : ""));
             return;

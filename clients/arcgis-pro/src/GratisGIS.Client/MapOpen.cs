@@ -22,12 +22,16 @@ public sealed record MapOpenPlan(string Title, IReadOnlyList<OpenLayer> Layers, 
     /// <summary>One plain line, for Pro's notification when everything opened.</summary>
     public string Headline() => $"Opened \"{Title}\" with {Layers.Count} layer{(Layers.Count == 1 ? "" : "s")}";
 
-    /// <summary>The notification text: the headline, and one short note when something is not shown in Pro.</summary>
+    /// <summary>The notification title.</summary>
+    public string NoticeTitle() => $"Opened \"{Title}\"";
+
+    /// <summary>The notification text: the layer count, and one short note naming only what this map had that stays in the portal.</summary>
     public string Notice()
     {
-        if (Lost.Count == 0) return Headline() + ".";
+        var count = $"{Layers.Count} layer{(Layers.Count == 1 ? "" : "s")}.";
+        if (Lost.Count == 0) return count;
         var named = Lost.Count <= 3 ? JoinWords(Lost) : string.Join(", ", Lost.Take(3)) + " and more";
-        return $"{Headline()}. {Capitalize(named)} are not shown in Pro. The portal map keeps everything.";
+        return $"{count} {Capitalize(named)} stay in the portal.";
     }
 
     /// <summary>Only when a layer could not be opened is a window needed.</summary>
@@ -140,7 +144,7 @@ public static class MapOpen
         if (styled) lost.Add("symbols and colors");
         if (labels) lost.Add("labels");
         if (popups) lost.Add("pop-ups");
-        if (filters) lost.Add("layer filters");
+        if (filters) lost.Add("filters");
         if (scale) lost.Add("scale limits");
         if (marks) lost.Add("field marks");
         if (data.TryGetProperty("drawings", out var d) && d.ValueKind == JsonValueKind.Array && d.GetArrayLength() > 0) lost.Add("drawings");

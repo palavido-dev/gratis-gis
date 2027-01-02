@@ -70,7 +70,11 @@ internal static class SharingDialog
         var search = new TextBox { Margin = new Thickness(0, 8, 0, 0) };
         System.Windows.Automation.AutomationProperties.SetName(search, "Add a group: type to search");
         var searchLabel = GgUi.Line("Add a group", true, 10);
-        var results = new StackPanel { Margin = new Thickness(0, 2, 0, 0) };
+        // The matches are a list: arrow keys move through it, Enter or a click adds the group.
+        var results = new ListBox { Margin = new Thickness(0, 4, 0, 0), MaxHeight = 150, DisplayMemberPath = nameof(GroupSummary.Title), Visibility = Visibility.Collapsed };
+        System.Windows.Automation.AutomationProperties.SetName(results, "Groups you can add");
+        var resultsNote = GgUi.Line("", true, 2);
+        resultsNote.Visibility = Visibility.Collapsed;
         if (groupsProblem is not null) form.Children.Add(GgUi.Banner(Tone.Stop, groupsProblem, 4));
         else form.Children.Add(groupRows);
         if (groupsProblem is null && groups.Count > 0)
@@ -78,6 +82,7 @@ internal static class SharingDialog
             form.Children.Add(searchLabel);
             form.Children.Add(search);
             form.Children.Add(results);
+            form.Children.Add(resultsNote);
         }
         else if (groupsProblem is null) form.Children.Add(GgUi.Line("You are not in any groups.", true, 4));
         // When the portal does not show how it is shared now, nothing can be added either: sending a share could lower one that exists.
@@ -117,19 +122,39 @@ internal static class SharingDialog
             var q = search.Text.Trim();
             var matches = groups.Where(g => !selected.Contains(g.Id, StringComparer.OrdinalIgnoreCase) && (q.Length == 0 || g.Title.Contains(q, StringComparison.CurrentCultureIgnoreCase)))
                 .OrderBy(g => g.Title, StringComparer.CurrentCultureIgnoreCase).ToList();
-            foreach (var g in matches.Take(6))
-            {
-                var add = GgUi.Link(g.Title);
-                add.Margin = new Thickness(0, 2, 0, 2);
-                System.Windows.Automation.AutomationProperties.SetName(add, "Share with " + g.Title);
-                add.IsEnabled = current.GroupsKnown;
-                var gid = g.Id;
-                add.Click += (_, _) => { selected.Add(gid); search.Text = ""; Rebuild(); };
-                results.Children.Add(add);
-            }
-            if (matches.Count == 0 && q.Length > 0) results.Children.Add(GgUi.Line("No group by that name.", true, 2));
-            else if (matches.Count > 6) results.Children.Add(GgUi.Line($"{matches.Count - 6} more. Keep typing to narrow the list.", true, 2));
+            results.ItemsSource = matches.Take(6).ToList();
+            results.Visibility = matches.Count > 0 && current.GroupsKnown ? Visibility.Visible : Visibility.Collapsed;
+            results.IsEnabled = current.GroupsKnown;
+            var more = matches.Count > 6 ? $"{matches.Count - 6} more. Keep typing to narrow the list." : matches.Count == 0 && q.Length > 0 ? "No group by that name." : "";
+            resultsNote.Text = more;
+            resultsNote.Visibility = more.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
+        void AddGroup(GroupSummary? g)
+        {
+            if (g is null) return;
+            selected.Add(g.Id);
+            search.Text = "";
+            Rebuild();
+            search.Focus();
+        }
+        results.PreviewMouseLeftButtonUp += (_, e) =>
+        {
+            if (e.OriginalSource is DependencyObject src && ItemsControl.ContainerFromElement(results, src) is ListBoxItem li) AddGroup(li.DataContext as GroupSummary);
+        };
+        results.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == System.Windows.Input.Key.Enter && results.SelectedItem is GroupSummary g) { AddGroup(g); e.Handled = true; }
+        };
+        search.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == System.Windows.Input.Key.Down && results.Items.Count > 0)
+            {
+                results.SelectedIndex = 0;
+                (results.ItemContainerGenerator.ContainerFromIndex(0) as ListBoxItem)?.Focus();
+                e.Handled = true;
+            }
+            else if (e.Key == System.Windows.Input.Key.Enter && search.Text.Trim().Length > 0 && results.Items.Count > 0) { AddGroup(results.Items[0] as GroupSummary); e.Handled = true; }
+        };
         search.TextChanged += (_, _) => Rebuild();
         Rebuild();
 
@@ -172,7 +197,7 @@ internal static class SharingDialog
                             var missing = await api.UnreadableByGroupAsync(item.Id, gid);
                             if (missing.Count == 0) continue;
                             closedNow[gid] = missing;
-                            { var ask = SharingApi.ExistingLayerAsk(name, missing); if (GgUi.Ask(ask.Heading, ask.Line, ask.Details)) openFor.Add(gid); }
+                            { var ask = SharingApi.ExistingLayerAsk(name, missing); if (GgUi.Ask(ask.Heading, ask.Line, ask.Details, ask.Yes, ask.No)) openFor.Add(gid); }
                         }
                         catch (PortalException ex) { checkProblems.Add($"Could not check the layers for {name}: {ex.Message}"); }
                     }
@@ -205,6 +230,21 @@ internal static class SharingDialog
             catch (PortalException ex) { msg.Foreground = B("ErrBorder"); msg.Text = ex.Message; }
             catch (Exception ex) { msg.Foreground = B("ErrBorder"); msg.Text = "Something went wrong: " + ex.Message; }
             finally { save.IsEnabled = true; }
+        };
+        // Closing with changes that were not saved asks first. The safe answer is to keep editing.
+        bool Dirty()
+        {
+            var saved = groups.Where(g => state.Groups.Any(x => string.Equals(x.GroupId, g.Id, StringComparison.OrdinalIgnoreCase))).Select(g => g.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var level = levels[Math.Max(0, Array.FindIndex(radios, r => r.IsChecked == true))];
+            if (!string.Equals(state.Access, level, StringComparison.OrdinalIgnoreCase) && !(string.IsNullOrEmpty(state.Access) && level == "private")) return true;
+            return !saved.SetEquals(selected);
+        }
+        var askedToClose = false;
+        win.Closing += (_, e) =>
+        {
+            if (askedToClose || !Dirty()) return;
+            if (!GgUi.Ask("Close without saving?", "You changed who this is shared with.", null, "Close without saving", "Keep editing")) e.Cancel = true;
+            else askedToClose = true;
         };
         win.ShowDialog();
     }

@@ -86,11 +86,11 @@ internal static class GgUi
         return b;
     }
 
-    /// <summary>The bar of buttons at the bottom right. The first is the main one (the default button).</summary>
+    /// <summary>The bar of buttons at the bottom right, the action on the left and the way out on the right.</summary>
     public static StackPanel Buttons(params WpfButton[] buttons)
     {
         var p = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
-        foreach (var b in Enumerable.Reverse(buttons)) { b.Margin = new Thickness(8, 0, 0, 0); b.MinWidth = 80; p.Children.Add(b); }
+        foreach (var b in buttons) { b.Margin = new Thickness(8, 0, 0, 0); b.MinWidth = 80; p.Children.Add(b); }
         return p;
     }
 
@@ -103,22 +103,22 @@ internal static class GgUi
 
     public static WpfButton Secondary(string text, bool isCancel = false) => new() { Content = new TextBlock { Text = text }, IsCancel = isCancel };
 
-    /// <summary>A question that needs a decision: a heading, one or two lines, a Details link, and two buttons. The answer defaults to No.</summary>
-    public static bool Ask(string heading, string line, string? details, string yes = "Yes", string no = "No")
+    /// <summary>A question that needs a decision: a heading, one or two lines, a Details link, and two buttons named for what they do. Enter and Esc give the safe answer.</summary>
+    public static bool Ask(string heading, string line, string? details, string yes, string no)
     {
         var win = Window("GratisGIS", 440);
         var root = new StackPanel { Margin = new Thickness(20) };
         root.Children.Add(Heading(heading));
         if (line.Length > 0) root.Children.Add(Line(line, true, 6));
         if (!string.IsNullOrEmpty(details)) root.Children.Add(Details(details));
+        // The buttons are named for what they do. Enter and Esc both give the safe answer (the second button).
         var ok = Secondary(yes);
-        var cancel = Primary(no, isDefault: false);
-        cancel.IsCancel = true;
-        cancel.IsDefault = true; // the safe answer is the one Enter gives
+        var cancel = Secondary(no, isCancel: true);
+        cancel.IsDefault = true;
         var result = false;
         ok.Click += (_, _) => { result = true; win.Close(); };
         cancel.Click += (_, _) => win.Close();
-        root.Children.Add(Buttons(cancel, ok));
+        root.Children.Add(Buttons(ok, cancel));
         win.Content = root;
         win.Loaded += (_, _) => cancel.Focus();
         win.ShowDialog();

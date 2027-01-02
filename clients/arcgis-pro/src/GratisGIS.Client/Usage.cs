@@ -37,7 +37,7 @@ public sealed record UsageReport(IReadOnlyList<UsedBy> Items, CollectionUse Coll
         return string.Join("\n", lines);
     }
 
-    /// <summary>One plain line on top of the window. Unknown never reads as none: a failed collection check leaves "Nothing uses this yet" out.</summary>
+    /// <summary>One plain line on top of the window. The portal lists only what this person may open, so an empty list never says "nothing uses this".</summary>
     public string Summary(bool isMap)
     {
         var parts = new List<string>();
@@ -48,7 +48,7 @@ public sealed record UsageReport(IReadOnlyList<UsedBy> Items, CollectionUse Coll
             parts.Add(Count(n, g.Key));
         }
         if (isMap && Collections.Known && Collections.Count > 0 && !Items.Any(i => i.Type == "data_collection")) parts.Add(Count(Collections.Count, "data_collection"));
-        if (parts.Count == 0) return isMap && !Collections.Known ? "Nothing you can open uses this map." : "Nothing uses this yet";
+        if (parts.Count == 0) return "Nothing you can open uses this";
         return "Used by " + (parts.Count == 1 ? parts[0] : string.Join(", ", parts.Take(parts.Count - 1)) + " and " + parts[^1]);
     }
 

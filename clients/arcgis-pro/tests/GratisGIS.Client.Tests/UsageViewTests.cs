@@ -24,10 +24,11 @@ public class UsageViewTests
     }
 
     [Fact]
-    public void Nothing_reads_as_nothing_only_when_it_was_checked()
+    public void An_empty_list_never_reads_as_nothing_uses_it()
     {
-        Assert.Equal("Nothing uses this yet", Report(Array.Empty<UsedBy>()).Summary(true));
-        Assert.Equal("Nothing uses this yet", Report(Array.Empty<UsedBy>()).Summary(false));
+        // The portal lists only what this person can open, so an empty list is never "nothing uses this".
+        Assert.Equal("Nothing you can open uses this", Report(Array.Empty<UsedBy>()).Summary(true));
+        Assert.Equal("Nothing you can open uses this", Report(Array.Empty<UsedBy>()).Summary(false));
         var unknown = Report(Array.Empty<UsedBy>(), new CollectionUse(false, 0, Array.Empty<string>(), "You need edit access"));
         Assert.DoesNotContain("yet", unknown.Summary(true));
         Assert.Contains("could not be checked (You need edit access)", unknown.Warning(true));
@@ -57,4 +58,17 @@ public class UsageViewTests
     [InlineData("private", "Private")]
     [InlineData(null, "")]
     public void Access_words_are_plain(string? a, string expected) => Assert.Equal(expected, UsageReport.AccessLabel(a));
+}
+
+public class StyleSummaryLineTests
+{
+    [Theory]
+    [InlineData(3, 3, 0, 0, "All 3 layers came across as they are.")]
+    [InlineData(1, 1, 0, 0, "The look came across as it is.")]
+    [InlineData(3, 2, 0, 1, "1 of 3 layers needs a look.")]
+    [InlineData(3, 0, 1, 2, "2 of 3 layers need a look. 1 was adjusted to fit.")]
+    [InlineData(2, 1, 1, 0, "1 of 2 layers was adjusted to fit the portal.")]
+    [InlineData(0, 0, 0, 0, "")]
+    public void The_line_keeps_the_count(int total, int same, int adjusted, int look, string expected) =>
+        Assert.Equal(expected, new GratisGIS.Client.Style.StyleReport.Summary(total, same, adjusted, look).Line);
 }

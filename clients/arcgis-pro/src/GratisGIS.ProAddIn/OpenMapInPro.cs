@@ -84,6 +84,6 @@ internal static class OpenMapInPro
         // Nothing to decide when it all opened: Pro's own notification says so. A window only when a layer did not open.
         if (all.NeedsWindow)
             GgUi.Tell(all.Headline(), $"{all.Skipped.Count} layer{(all.Skipped.Count == 1 ? " was" : "s were")} not opened.", all.Report(), Tone.Warn, string.Join("; ", all.Skipped.Take(3).Select(x => $"{x.Title}: {x.Reason}")));
-        else GgUi.Notify("Map opened", all.Notice());
+        else GgUi.Notify(all.NoticeTitle(), all.Notice());
     }
 }

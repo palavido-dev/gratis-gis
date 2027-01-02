@@ -88,11 +88,11 @@ internal static class UsageWindow
         return grid;
     }
 
-    /// <summary>"Shared with Everyone . Updated Dec 3, 2026", using only what the portal told us.</summary>
+    /// <summary>"Your organization . Updated Dec 3, 2026", using only what the portal told us.</summary>
     internal static string Detail(UsedBy i)
     {
         var parts = new List<string>();
-        if (UsageReport.AccessLabel(i.Access) is { Length: > 0 } a) parts.Add("Shared with " + a);
+        if (UsageReport.AccessLabel(i.Access) is { Length: > 0 } a) parts.Add(a);
         if (i.UpdatedAt is { } u) parts.Add("Updated " + u.ToLocalTime().ToString("MMM d, yyyy", CultureInfo.CurrentCulture));
         return string.Join("  \u00B7  ", parts);
     }
