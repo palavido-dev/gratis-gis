@@ -560,8 +560,9 @@ public static class CimStyle
         };
         ctx.Add("Symbols", Fit.Carried, $"Graduated colors on {field}: {breaks.Count} classes.");
         ctx.Add("Symbols", Fit.Approximated, "A value equal to a class's upper limit falls in that class in Pro and in the next class on the portal.");
-        if (rend.TryGetProperty("minimumBreak", out var mb) && mb.ValueKind == JsonValueKind.Number)
-            ctx.Add("Symbols", Fit.Approximated, $"Features with a value below Pro's lowest break ({Num(mb.GetDouble())}) are hidden in Pro. On the portal they are drawn in the first class.");
+        // Pro writes the smallest number a double can hold when there is no lower limit. That is no limit at all, so it is not said.
+        if (rend.TryGetProperty("minimumBreak", out var mb) && mb.ValueKind == JsonValueKind.Number && mb.TryGetDouble(out var lowest) && double.IsFinite(lowest) && lowest > -1e300)
+            ctx.Add("Symbols", Fit.Approximated, $"Features with a value below Pro's lowest break ({Num(lowest)}) are hidden in Pro. On the portal they are drawn in the first class.");
     }
 
     // ==========================================================

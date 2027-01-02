@@ -968,11 +968,11 @@ public class SharingTests
         var pub = await api.UnreadableForAccessAsync("m1", "public");
         Assert.Equal(new[] { "b", "c" }, pub.Select(x => x.Id).ToArray());
         Assert.Empty(await api.UnreadableForAccessAsync("m1", "private"));
-        Assert.StartsWith("Anyone on the internet cannot open these layers", SharingApi.UnreadableAccessNote("public", pub));
-        Assert.StartsWith("Everyone in your organization cannot open this layer", SharingApi.UnreadableAccessNote("org", org));
+        Assert.StartsWith("Some layers stay closed to everyone on the internet, so people there would see the map without them: ", SharingApi.UnreadableAccessNote("public", pub));
+        Assert.StartsWith("One layer stays closed to your organization, so people there would see the map without it: ", SharingApi.UnreadableAccessNote("org", org));
         var lines = await api.AccessLinesAsync("m1", "public");
         Assert.Single(lines);
-        Assert.StartsWith("Not done: Anyone on the internet", lines[0]);
+        Assert.StartsWith("Not done: Some layers stay closed to everyone on the internet", lines[0]);
         Assert.Empty(await api.AccessLinesAsync("m1", "private"));
     }
 
@@ -1264,6 +1264,39 @@ public class MapOpenTests
         Assert.Equal(new[] { "Aerial" }, plan.Skipped.Select(s => s.Title).ToArray());
         Assert.NotNull(plan.View);
         Assert.Equal(-80.1, plan.View!.Longitude);
+    }
+
+    [Fact]
+    public void Groups_carry_their_parent_so_a_group_in_a_group_opens_inside_it()
+    {
+        var plan = MapOpen.Plan("Water", J("{\"layers\":["
+            + "{\"id\":\"outer\",\"title\":\"Outer\",\"source\":{\"kind\":\"group\"}},"
+            + "{\"id\":\"inner\",\"title\":\"Inner\",\"groupId\":\"outer\",\"visible\":false,\"source\":{\"kind\":\"group\"}},"
+            + "{\"id\":\"a\",\"title\":\"Hydrants\",\"groupId\":\"inner\",\"source\":{\"kind\":\"data-layer\",\"itemId\":\"i1\",\"layerKey\":\"k1\"}},"
+            + "{\"id\":\"loop\",\"title\":\"Loop\",\"groupId\":\"loop\",\"source\":{\"kind\":\"group\"}}]}"));
+        var inner = plan.Groups.Single(g => g.Id == "inner");
+        Assert.Equal(("Inner", false, "outer"), (inner.Title, inner.Visible, inner.ParentId));
+        Assert.Null(plan.Groups.Single(g => g.Id == "outer").ParentId);
+        Assert.Null(plan.Groups.Single(g => g.Id == "loop").ParentId);
+        Assert.Equal("inner", plan.Layers.Single().GroupId);
+    }
+
+    [Fact]
+    public void A_layer_with_no_source_is_named_as_not_opened_never_dropped()
+    {
+        var plan = MapOpen.Plan("Water", J("{\"layers\":[{\"id\":\"x\",\"title\":\"Lost\"}]}"));
+        Assert.Empty(plan.Layers);
+        Assert.Equal("Lost", plan.Skipped.Single().Title);
+        Assert.True(plan.NeedsWindow);
+    }
+
+    [Fact]
+    public void The_basemap_is_named_as_staying_in_the_portal()
+    {
+        var plan = MapOpen.Plan("Water", J("{\"basemap\":\"b-1\",\"layers\":[{\"id\":\"a\",\"title\":\"A\",\"source\":{\"kind\":\"data-layer\",\"itemId\":\"i\",\"layerKey\":\"k\"}}]}"));
+        Assert.Contains("the basemap", plan.Lost);
+        Assert.Equal("1 layer. The basemap stays in the portal.", plan.Notice());
+        Assert.Contains("Not shown in Pro: the basemap.", plan.Report());
     }
 
     [Fact]

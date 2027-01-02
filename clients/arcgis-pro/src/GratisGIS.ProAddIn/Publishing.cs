@@ -361,6 +361,13 @@ internal sealed class PublishMapButton : ProButton
         catch (Exception ex) { GgUi.Tell("Could not update the map", ex.Message); }
     }
 
+    /// <summary>The names of the layer groups a layer sits in, nearest first. Read on the main CIM thread.</summary>
+    private static IEnumerable<string> GroupsAbove(ArcGIS.Desktop.Mapping.Layer layer)
+    {
+        var parent = layer.Parent;
+        while (parent is GroupLayer owner) { yield return owner.Name; parent = owner.Parent; }
+    }
+
     private static async Task RunAsync(ItemSummary? update = null)
     {
         var session = GratisModule.Current.Session;
@@ -370,7 +377,11 @@ internal sealed class PublishMapButton : ProButton
         if (view is null) { GgUi.Tell("Open a map first"); return; }
 
         // GetLayersAsFlattenedList is top of the Contents pane first, which is the portal's order too.
-        var layers = await QueuedTask.Run(() => view.Map.GetLayersAsFlattenedList().OfType<FeatureLayer>().ToList());
+        var (layers, proGroups) = await QueuedTask.Run(() =>
+        {
+            var featureLayers = view.Map.GetLayersAsFlattenedList().OfType<FeatureLayer>().ToList();
+            return (featureLayers, featureLayers.SelectMany(fl => GroupsAbove(fl)).Distinct(StringComparer.Ordinal).ToList());
+        });
         var plan = new List<(FeatureLayer Layer, (string ItemId, int? LayerIndex)? Source, string? Identity, IReadOnlyList<SourceMatch> Found)>();
         var sourcesApi = new SourceApi(session.Client);
         foreach (var l in layers)
@@ -579,6 +590,7 @@ internal sealed class PublishMapButton : ProButton
                         catch (PortalException ex) { notes.Add("Not done: could not share the new layers with the map's groups: " + ex.Message + ". Use Sharing... on them."); }
                     }
                     notes.Insert(0, plan.Summary());
+                    if (proGroups.Count > 0) notes.Add(GratisGIS.Client.Style.StyleReport.GroupsNote(proGroups, true));
                     var left = MapUpdate.NotInPro(storedMap.Data, mapLayers);
                     if (left.Count > 0) notes.Add($"On the portal map but not in this Pro map, so left in place: {string.Join(", ", left.Take(8).Select(l => l.Title))}{(left.Count > 8 ? $" and {left.Count - 8} more" : "")}.");
                     notes.Add("Styling on the portal was kept for every layer that was already there. Restyling in Pro does not change it.");
@@ -596,6 +608,7 @@ internal sealed class PublishMapButton : ProButton
                 // The map exists now, so a refusal here is reported, never rolled back: the person can fix sharing from the catalog.
                 var shared = await new SharingApi(session.Client!).ShareNewAsync(item.Id, true, choice.GroupIds, PublishGroups.Names(myGroups), ct, access, madeHere, shareExistingFor);
                 notes.AddRange(shared);
+                if (proGroups.Count > 0) notes.Add(GratisGIS.Client.Style.StyleReport.GroupsNote(proGroups));
                 progress.Report((100, "Published."));
                 PublishReportWindow.Show($"\"{item.Title}\" is on the portal.", item.Title, styled, reused, notes, uploaded);
             }

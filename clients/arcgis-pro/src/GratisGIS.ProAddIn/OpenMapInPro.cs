@@ -56,25 +56,45 @@ internal static class OpenMapInPro
         {
             // Layers are added at the top, so the bottom one goes first and the portal's top layer ends up on top.
             var groups = new Dictionary<string, GroupLayer>(StringComparer.Ordinal);
+            var making = new HashSet<string>(StringComparer.Ordinal);
+            // A group is made when its first layer needs it, inside the group that holds it (and so on up), at the top of its container.
+            GroupLayer GroupFor(string groupId, string? fallbackTitle, bool fallbackVisible)
+            {
+                if (groups.TryGetValue(groupId, out var made)) return made;
+                var info = plan.Groups.FirstOrDefault(g => g.Id == groupId);
+                ILayerContainerEdit parent = map;
+                if (info?.ParentId is { Length: > 0 } pid && making.Add(groupId))
+                {
+                    parent = GroupFor(pid, null, true);
+                    making.Remove(groupId);
+                    // A cycle can make this group while its parent was being made. One group per id.
+                    if (groups.TryGetValue(groupId, out var again)) return again;
+                }
+                var created = LayerFactory.Instance.CreateGroupLayer(parent, 0, info?.Title ?? fallbackTitle ?? "Group");
+                if (!(info?.Visible ?? fallbackVisible)) created.SetVisibility(false);
+                return groups[groupId] = created;
+            }
             foreach (var r in Enumerable.Reverse(resolved))
             {
                 ct.ThrowIfCancellationRequested();
                 ILayerContainerEdit container = map;
+                GroupLayer? target = null;
                 if (r.Layer.GroupId is { Length: > 0 } gid)
                 {
-                    if (!groups.TryGetValue(gid, out var gl))
-                    {
-                        groups[gid] = gl = LayerFactory.Instance.CreateGroupLayer(map, 0, r.Layer.Group ?? "Group");
-                        if (!r.Layer.GroupVisible) gl.SetVisibility(false);
-                    }
-                    container = gl;
+                    target = GroupFor(gid, r.Layer.Group, r.Layer.GroupVisible);
+                    container = target;
                 }
                 // A plain address: no token in the project file. Pro asks for a sign-in the first time.
                 var made = LayerFactory.Instance.CreateLayer<FeatureLayer>(
                     new FeatureLayerCreationParams(new Uri(r.Url)) { Name = r.Layer.Title, IsVisible = r.Layer.Visible }, container);
+                // Pro may put a new layer at the top of the map even when a group was named. Moving it is cheap and makes the group hold it.
+                if (target is not null && !string.Equals((made.Parent as ArcGIS.Desktop.Mapping.Layer)?.URI, target.URI, StringComparison.Ordinal))
+                {
+                    try { map.MoveLayer(made, target, 0); } catch (Exception) { /* left where Pro put it; the layer is still there */ }
+                }
                 if (!CatalogViewModel.CanOpen(made))
                 {
-                    try { container.RemoveLayer(made); } catch (Exception) { /* already gone */ }
+                    try { (made.Parent as ILayerContainerEdit ?? map).RemoveLayer(made); } catch (Exception) { /* already gone */ }
                     failedKeys.Add(r.Layer); failed.Add(new SkippedLayer(r.Layer.Title, "Pro could not open it, most likely because the sign-in box was canceled or refused."));
                     continue;
                 }
@@ -120,7 +140,7 @@ internal static class OpenMapInPro
         if (all.NeedsWindow)
         {
             var line = new List<string>();
-            if (all.Skipped.Count > 0) line.Add($"{all.Skipped.Count} layer{(all.Skipped.Count == 1 ? " was" : "s were")} not opened.");
+            if (all.Skipped.Count > 0) line.Add($"Not opened: {string.Join(", ", all.Skipped.Take(3).Select(x => x.Title))}{(all.Skipped.Count > 3 ? $" and {all.Skipped.Count - 3} more" : "")}.");
             if (all.NotApplied.Count > 0) line.Add($"{all.NotApplied.Count} thing{(all.NotApplied.Count == 1 ? "" : "s")} could not be copied.");
             GgUi.Tell(all.Headline(), string.Join(" ", line), all.Report(), Tone.Warn, string.Join("; ", all.Skipped.Concat(all.NotApplied).Take(3).Select(x => $"{x.Title}: {x.Reason}")));
         }
