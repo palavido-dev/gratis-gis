@@ -1291,6 +1291,9 @@ public class MapOpenTests
         var styled = MapOpen.Plan("Water", J("{\"layers\":[{\"id\":\"a\",\"title\":\"A\",\"legendGeometry\":\"point\",\"style\":{\"point\":{\"color\":\"#f00\",\"symbol\":\"icon\"}},"
             + "\"source\":{\"kind\":\"data-layer\",\"itemId\":\"i\",\"layerKey\":\"k\"}}]}"));
         Assert.Equal(new[] { "icons" }, styled.Lost.ToArray());
+        var more = MapOpen.Plan("Water", J("{\"layers\":[{\"id\":\"a\",\"title\":\"A\",\"style\":{\"polygon\":{\"fillColor\":\"#f00\",\"strokeDashStyle\":\"dashed\"}},\"scaledSymbology\":[{}],"
+            + "\"source\":{\"kind\":\"data-layer\",\"itemId\":\"i\",\"layerKey\":\"k\"}}]}"));
+        Assert.Equal(new[] { "dashed lines", "symbols that change with zoom" }, more.Lost.ToArray());
         Assert.Equal("1 layer. Labels, field marks and drawings stay in the portal.", rich.Notice());
         Assert.Equal("Opened \"Water\"", rich.NoticeTitle());
     }

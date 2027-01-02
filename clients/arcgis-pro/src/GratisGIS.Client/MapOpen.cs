@@ -130,18 +130,27 @@ public static class MapOpen
     {
         var lost = new List<string>();
         if (data.ValueKind != JsonValueKind.Object) return lost;
-        bool labels = false, popups = false, marks = false, icons = false, extrusion = false, dashes = false;
+        bool labels = false, popups = false, marks = false, icons = false, extrusion = false, dashes = false, zoomSymbols = false;
         if (data.TryGetProperty("layers", out var list) && list.ValueKind == JsonValueKind.Array)
             foreach (var e in list.EnumerateArray())
             {
                 if (e.ValueKind != JsonValueKind.Object || Source(e) is not { } src || Str(src, "kind") != "data-layer") continue;
+                // The geometry is optional in the map. When it is not said, the claim is made anyway: a setting the map has is named.
                 var geometry = Str(e, "legendGeometry");
+                bool Is(string g) => geometry is null || geometry == g;
                 if (e.TryGetProperty("style", out var stl) && stl.ValueKind == JsonValueKind.Object)
                 {
-                    if (geometry == "point" && stl.TryGetProperty("point", out var sp) && Str(sp, "symbol") == "icon") icons = true;
-                    if (geometry == "polygon" && stl.TryGetProperty("polygon", out var sg) && sg.TryGetProperty("extrusion", out var ex) && ex.ValueKind == JsonValueKind.Object && ex.TryGetProperty("enabled", out var exe) && exe.ValueKind == JsonValueKind.True) extrusion = true;
-                    if (geometry == "line" && stl.TryGetProperty("line", out var sl) && Str(sl, "dashStyle") is { } ds && ds != "solid") dashes = true;
+                    if (Is("point") && stl.TryGetProperty("point", out var sp) && Str(sp, "symbol") == "icon") icons = true;
+                    if (Is("polygon") && stl.TryGetProperty("polygon", out var sg))
+                    {
+                        if (sg.TryGetProperty("extrusion", out var ex) && ex.ValueKind == JsonValueKind.Object && ex.TryGetProperty("enabled", out var exe) && exe.ValueKind == JsonValueKind.True) extrusion = true;
+                        if (Str(sg, "strokeDashStyle") is { } pd && pd != "solid") dashes = true;
+                    }
+                    if (Is("line") && stl.TryGetProperty("line", out var sl) && Str(sl, "dashStyle") is { } ds && ds != "solid") dashes = true;
                 }
+                if (e.TryGetProperty("scaledSymbology", out var ss) && ss.ValueKind == JsonValueKind.Array && ss.GetArrayLength() > 0) zoomSymbols = true;
+                if (e.TryGetProperty("renderer", out var rr) && rr.ValueKind == JsonValueKind.Object && rr.TryGetProperty("categories", out var rc) && rc.ValueKind == JsonValueKind.Array
+                    && rc.EnumerateArray().Any(c => c.ValueKind == JsonValueKind.Object && !string.IsNullOrEmpty(Str(c, "iconName")))) icons = true;
                 if (e.TryGetProperty("labels", out var l) && l.ValueKind == JsonValueKind.Object && l.TryGetProperty("enabled", out var le) && le.ValueKind == JsonValueKind.True) labels = true;
                 if (e.TryGetProperty("popup", out var p) && p.ValueKind == JsonValueKind.Object)
                 {
@@ -154,7 +163,8 @@ public static class MapOpen
                 if (e.TryGetProperty("interactions", out var ia) && ia.ValueKind == JsonValueKind.Object && ia.TryGetProperty("editingEnabled", out var ee) && ee.ValueKind == JsonValueKind.True) marks = true;
             }
         if (icons) lost.Add("icons");
-        if (dashes) lost.Add("line dashes");
+        if (dashes) lost.Add("dashed lines");
+        if (zoomSymbols) lost.Add("symbols that change with zoom");
         if (extrusion) lost.Add("3D extrusion");
         if (labels) lost.Add("labels");
         if (popups) lost.Add("pop-ups");
