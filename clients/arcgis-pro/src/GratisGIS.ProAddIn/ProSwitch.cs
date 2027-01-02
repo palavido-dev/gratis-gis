@@ -203,6 +203,7 @@ internal static class ProSwitch
                 {
                     HashKind.Int => QueryFieldKind.WholeNumber,
                     HashKind.Double => QueryFieldKind.Number,
+                    HashKind.Text => QueryFieldKind.Text,
                     _ => QueryFieldKind.Other,
                 }), StringComparer.OrdinalIgnoreCase);
                 var t = DefinitionQueryTranslator.Translate(query, copyFields);
