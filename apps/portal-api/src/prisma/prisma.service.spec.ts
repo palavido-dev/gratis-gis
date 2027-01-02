@@ -167,6 +167,7 @@ describe('PrismaService shutdown drains', () => {
   function bare(): PrismaService {
     const svc = Object.create(PrismaService.prototype) as PrismaService;
     (svc as unknown as { drains: Map<string, () => Promise<void>> }).drains = new Map();
+    (svc as unknown as { abandons: Map<string, () => void> }).abandons = new Map();
     (svc as unknown as { shutdownLog: unknown }).shutdownLog = { warn: jest.fn() };
     return svc;
   }
@@ -199,6 +200,25 @@ describe('PrismaService shutdown drains', () => {
       await jest.advanceTimersByTimeAsync(5000);
       await done;
       expect(svc.$disconnect).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('tells a drain that did not finish to stop starting new work before the close', async () => {
+    jest.useFakeTimers();
+    try {
+      const svc = bare();
+      const order: string[] = [];
+      svc.$disconnect = jest.fn(async () => { order.push('close'); });
+      const abandoned = jest.fn(() => { order.push('abandon'); });
+      svc.registerShutdownDrain('stuck', () => new Promise<void>(() => undefined), abandoned);
+      svc.registerShutdownDrain('fine', async () => undefined, jest.fn());
+      const done = svc.onApplicationShutdown();
+      await jest.advanceTimersByTimeAsync(5000);
+      await done;
+      expect(abandoned).toHaveBeenCalledTimes(1);
+      expect(order).toEqual(['abandon', 'close']);
     } finally {
       jest.useRealTimers();
     }
