@@ -102,3 +102,24 @@ public class MapLookTests
         Assert.Contains("A: filter not copied", plan.Report());
     }
 }
+
+public class MapLookNotCopiedTests
+{
+    [Fact]
+    public void A_time_window_a_boundary_clip_and_a_relate_filter_are_named_not_dropped()
+    {
+        var e = System.Text.Json.JsonDocument.Parse("{\"timeFilter\":{\"field\":\"D\"},\"boundaryFilterItemId\":\"b1\",\"source\":{\"kind\":\"data-layer\",\"itemId\":\"i\",\"via\":{\"x\":1}}}").RootElement;
+        var look = LayerLook.Read(e)!;
+        var r = LookToApply.For(look, Array.Empty<LayerField>(), 40);
+        Assert.Equal(3, r.Problems.Count);
+        Assert.Contains(r.Problems, p => p.StartsWith("time window not copied"));
+        Assert.Contains(r.Problems, p => p.StartsWith("boundary clip not copied"));
+        Assert.Contains(r.Problems, p => p.StartsWith("relate filter not copied"));
+    }
+
+    [Fact]
+    public void A_null_time_filter_is_nothing()
+    {
+        Assert.Null(LayerLook.Read(System.Text.Json.JsonDocument.Parse("{\"timeFilter\":null}").RootElement));
+    }
+}
