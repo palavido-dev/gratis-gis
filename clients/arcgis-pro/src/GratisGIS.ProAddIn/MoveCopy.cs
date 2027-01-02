@@ -85,6 +85,9 @@ internal static class MoveCopy
         var screen = ScreenFor(row);
         if (CopyScreen.Buttons(screen, MoveSwitch.Gate) is { CanStart: false } off) { GgUi.Tell("Not ready to copy", off.WhyNotStart ?? "The copy cannot start."); return; }
         if (ChoiceGuard.Why(row.Choices, row.LayerName) is { } held) { GgUi.Tell("Not ready to copy", held); return; }
+        ProSourceLayer checkSource; OffsetWriter? checkOffsets; bool checkHasDates;
+        try { (checkSource, checkOffsets, checkHasDates) = await PrepareSourceAsync(row); }
+        catch (Exception ex) { GgUi.Tell("Not ready to copy", "The layer could not be read for the check that follows the copy: " + ex.Message, "Nothing was copied."); return; }
 
         // A layer whose attachment table cannot be read stays where it is: the copy would not know what it leaves behind.
         var (attachFacts, attachRead) = await QueuedTask.Run(() =>
@@ -123,6 +126,8 @@ internal static class MoveCopy
             var attach = new ProAttachmentSource(row.Layer);
             long? attachBytes = hasAttachments ? await attach.TotalBytesAsync(ct) : 0;
             var photoNotes = new List<string>();
+            string? fingerprint = null;      // the source's digest, taken before anything is sent
+            PhotoResult? photoResult = null;
 
             var result = await MoveFlow.RunAsync(MoveSwitch.Gate, screen,
                 c => ProSourceExporter.RunSchemaAsync(row.Layer, c),
@@ -136,13 +141,17 @@ internal static class MoveCopy
                     {
                         var pr = await new PhotoMover(new AttachmentApi(client, new HttpPartPutter(Http)), new MoveApi(client))
                             .RunAsync(new PhotoRequest(target.ItemId, target.LayerId, runId, jobId), attach, progress, cc);
+                        photoResult = pr;
                         photoNotes.AddRange(pr.Notes);
                         if (pr.PersonalOrphansLeft.Count > 0) photoNotes.Add($"{pr.PersonalOrphansLeft.Count} files that people added in GratisGIS to features no longer in the source were left in place.");
                     } : null,
                     c,
                     // A file over the portal's attachment limit is found before anything is copied, never after the rows were replaced.
-                    hasAttachments ? async cc =>
+                    async cc =>
                     {
+                        // The source's fingerprint, before any row is sent: the check afterwards must see the same digest.
+                        fingerprint = await CheckRun.SourceDigestAsync(checkSource, checkSource.Plan.Kinds, checkSource.HasShapes ? ExportGrid : null, checkOffsets, cc);
+                        if (!hasAttachments) return;
                         // The files are listed and hashed once here. The table's own size column can be 0 or stale (tables loaded by scripts), so the real lengths
                         // are summed and the sizes are checked again with them, before anything is copied.
                         var files = await attach.ListAsync(cc);
@@ -153,15 +162,49 @@ internal static class MoveCopy
                                 .Concat(unreadable.Count > 10 ? new[] { $"And {unreadable.Count - 10} more files that could not be read." } : Array.Empty<string>()).ToList()) { BeforeAnythingCopied = true };
                         await PhotoMover.PreflightAsync(new OneListing(files), AttachmentLimit.For(GratisModule.Current.Session.Info), cc);
                         await MoveStart.SizeGate(c2 => ReadSizesAsync(client, new FileInfo(export.ZipPath).Length, files.Sum(f => f.SizeBytes), export.ZipPath, c2))(cc);
-                    } : null),
+                    }),
                 existing, ct,
                 // The same sizes against the estimate, before anything is exported or made: a layer that cannot fit is turned away at once.
                 EarlySizes(client, estimate, attachBytes));
 
+            // The check of what was copied, in the same run: rows and shapes, then the files, then the report. Only a report that proves the copy equal records it as verified.
+            VerifyResult? verified = null; string? verifyFailure = null;
+            try
+            {
+                source.Progressor.Message = "Checking the copy against the source";
+                var copyId = new CopyIdentity(result.Copy.RunId, result.Copy.JobId ?? "");
+                var photos = photoResult ?? (hasAttachments ? null : new PhotoResult(0, 0, Array.Empty<string>(), 0, 0, Array.Empty<LedgerEntry>()) { RunId = result.Copy.RunId, CopyJobId = result.Copy.JobId });
+                if (photos is not null && fingerprint is not null && !string.IsNullOrWhiteSpace(result.Copy.JobId))
+                {
+                    var kinds = checkSource.Plan.Kinds;
+                    var accepted = row.Choices.AcceptedNotes.Values.Select(t => new AcceptedWarning(t, t)).ToList();
+                    var numbers = kinds.Where(k => k.Value is HashKind.Int or HashKind.Double).Select(k => k.Key).ToList();
+                    verified = await MoveVerify.RunAsync(MoveSwitch.Gate,
+                        new VerifyInputs(row.LayerName, result.Target.ItemId, result.Target.LayerId, result.Copy, photos, new SourceFingerprint(result.Copy.RunId, fingerprint), accepted, numbers,
+                            checkHasDates ? "UTC (the copy applies no time zone of its own)" : null),
+                        async c => (long?)(await new RowHashClient(client).FieldsAsync(result.Target.ItemId, result.Target.LayerId, kinds, c)).SyncVersion,
+                        c => RunCheckAsync(row, client, result.Target.ItemId, result.Target.LayerId, checkSource, checkOffsets, copyId, c),
+                        c => new FileCheck(new AttachmentApi(client, new HttpPartPutter(Http))).RunAsync(attach, result.Target.ItemId, result.Target.LayerId, copyId, c),
+                        (summary, c) => new MoveApi(client).StepAsync(result.Target.ItemId, result.Target.LayerId, MoveState.Verified, MoveState.Copied, result.Copy.RunId, summary: summary, ct: c),
+                        ct);
+                }
+                else verifyFailure = "The copy did not give what the check needs (the photo step's result, the source fingerprint or the copy job), so it was not checked.";
+            }
+            catch (Exception ex) { verifyFailure = ex.Message.Length > 0 ? ex.Message : "something went wrong"; }
+
             dialog.Hide();
             var notes = result.TargetNotes.Count == 0 ? null : string.Join("\n", result.TargetNotes);
-            GgUi.Tell($"{row.LayerName} was copied", $"{result.Rows:N0} features are in a new private GratisGIS layer. Your SDE data was not changed and this map still uses it.",
-                (result.Copy.Warning is { Length: > 0 } w ? w + "\n" : "") + (notes ?? "") + (photoNotes.Count > 0 ? "\n" + string.Join("\n", photoNotes) : ""));
+            var head = verified is { Recorded: true } ? $"{row.LayerName} was copied and verified"
+                : verified is { Verdict: MoveVerdict.ProvenEqual } ? $"{row.LayerName} was copied and matches, but could not be recorded as verified"
+                : $"{row.LayerName} was copied, and is not proven equal yet";
+            var sentence = verified is { Recorded: true }
+                ? $"{result.Rows:N0} features are in a new private GratisGIS layer and every one matches the source. Your SDE data was not changed and this map still uses it."
+                : $"{result.Rows:N0} features are in a new private GratisGIS layer. Your SDE data was not changed and this map still uses it. The layer stays copied, not verified.";
+            var why = verified is null ? "The check after the copy did not finish: " + verifyFailure
+                : verified.Recorded ? "" : verified.RecordFailure is { } rf ? "The portal did not take the verified step: " + rf : string.Join("\n", verified.Problems);
+            GgUi.Tell(head, sentence,
+                (result.Copy.Warning is { Length: > 0 } w ? w + "\n" : "") + (notes ?? "") + (photoNotes.Count > 0 ? "\n" + string.Join("\n", photoNotes) : "")
+                + (why.Length > 0 ? "\n" + why : "") + (verified is not null ? "\n" + string.Join("\n", verified.ReportLines) : ""));
         }
         catch (Exception ex)
         {
@@ -209,29 +252,8 @@ internal static class MoveCopy
             if (!GgUi.Ask($"Check the copy of {row.LayerName}?", ComparisonReport.AskNoEdits, "The check reads every row of the source and of the copy and compares them. It changes nothing in either.", "Check", "Not now")) return;
 
             dialog.Show();
-            var notCarried = (await ProSourceExporter.ReadFieldDefinitionsAsync(row.Layer)).Where(d => d.Drop).Select(d => d.Name).ToList();
-            var source = await ProSourceLayer.CreateAsync(row.Layer, ExportGrid, row.Choices.DatumStep, notCarried);
-            // The copy applies no time zone to dates (the export writes them as Pro holds them), so the check reads them as UTC. If the portal holds the same instants the rows match;
-            // if it holds anything else they read as different, never as equal. The report says so, because it is a reading, not a finding about the person's data.
-            var hasDates = source.Plan.Kinds.Values.Any(k => k is HashKind.DateTime or HashKind.OffsetDateTime);
-            var offsets = hasDates ? new OffsetWriter(TimeZoneInfo.Utc) : null;
-            // Rows whose shape hashes differ are settled vertex by vertex: the source read with the same datum step as the export, the portal's shapes as they are stored.
-            FeatureClass? fc = null;
-            CheckOutcome outcome;
-            try
-            {
-                IShapeChecker? shapes = null;
-                if (source.HasShapes)
-                {
-                    fc = await QueuedTask.Run(() => row.Layer.GetFeatureClass());
-                    var reader = await ProShapeReader.CreateAsync(fc, source.Transformation);
-                    var exportName = source.Transformation is null ? ShapeTransformation.None : ProShapeReader.Identify(source.Transformation);
-                    shapes = new ShapeFallback(reader, new PortalShapeReader(client, target.ItemId, target.LayerId), ShapeCompare.Degrees, 0.01, exportName);
-                }
-                outcome = await new CheckRun(new RowHashClient(client)).RunAsync(source, target.ItemId, target.LayerId, source.Plan.Kinds,
-                    source.HasShapes ? ExportGrid : null, offsets, shapes, new CopyIdentity(saved.RunId, saved.JobId!), ct);
-            }
-            finally { if (fc is not null) await QueuedTask.Run(() => fc.Dispose()); }
+            var (source, offsets, hasDates) = await PrepareSourceAsync(row);
+            var outcome = await RunCheckAsync(row, client, target.ItemId, target.LayerId, source, offsets, new CopyIdentity(saved.RunId, saved.JobId!), ct);
             dialog.Hide();
             var lines = outcome.Lines().ToList();
             if (hasDates) lines.Insert(0, "Dates and times were read as UTC, because the copy applies no time zone of its own. This is a reading of the check, not a choice you made.");
@@ -245,6 +267,37 @@ internal static class MoveCopy
             GgUi.Tell("The check did not finish", ex.Message.Length > 0 ? ex.Message : "Something went wrong.", "Nothing was changed in the source or in GratisGIS.");
         }
         finally { (ps as IDisposable)?.Dispose(); (dialog as IDisposable)?.Dispose(); }
+    }
+
+    /// <summary>
+    /// The source as the check reads it. The copy applies no time zone to dates (the export writes them as Pro holds them), so the check reads them as UTC. If the portal holds the
+    /// same instants the rows match; if it holds anything else they read as different, never as equal. The report says so, because it is a reading, not a finding about the data.
+    /// </summary>
+    private static async Task<(ProSourceLayer Source, OffsetWriter? Offsets, bool HasDates)> PrepareSourceAsync(LayerRow row)
+    {
+        var notCarried = (await ProSourceExporter.ReadFieldDefinitionsAsync(row.Layer)).Where(d => d.Drop).Select(d => d.Name).ToList();
+        var source = await ProSourceLayer.CreateAsync(row.Layer, ExportGrid, row.Choices.DatumStep, notCarried);
+        var hasDates = source.Plan.Kinds.Values.Any(k => k is HashKind.DateTime or HashKind.OffsetDateTime);
+        return (source, hasDates ? new OffsetWriter(TimeZoneInfo.Utc) : null, hasDates);
+    }
+
+    /// <summary>One check of a copy against its source. Rows whose shape hashes differ are settled vertex by vertex: the source read with the same datum step as the export, the portal's shapes as stored.</summary>
+    private static async Task<CheckOutcome> RunCheckAsync(LayerRow row, PortalClient client, string itemId, string layerId, ProSourceLayer source, OffsetWriter? offsets, CopyIdentity copy, CancellationToken ct)
+    {
+        FeatureClass? fc = null;
+        try
+        {
+            IShapeChecker? shapes = null;
+            if (source.HasShapes)
+            {
+                fc = await QueuedTask.Run(() => row.Layer.GetFeatureClass());
+                var reader = await ProShapeReader.CreateAsync(fc, source.Transformation);
+                var exportName = source.Transformation is null ? ShapeTransformation.None : ProShapeReader.Identify(source.Transformation);
+                shapes = new ShapeFallback(reader, new PortalShapeReader(client, itemId, layerId), ShapeCompare.Degrees, 0.01, exportName);
+            }
+            return await new CheckRun(new RowHashClient(client)).RunAsync(source, itemId, layerId, source.Plan.Kinds, source.HasShapes ? ExportGrid : null, offsets, shapes, copy, ct);
+        }
+        finally { if (fc is not null) await QueuedTask.Run(() => fc.Dispose()); }
     }
 
     /// <summary>A listing already read, handed to the preflight so the files are not hashed twice. It reads nothing else.</summary>

@@ -69,6 +69,15 @@ public class CheckRunTests
     }
 
     [Fact]
+    public async Task The_fingerprint_taken_before_a_copy_equals_the_checks_own_digest_of_the_same_source()
+    {
+        var src = new FakeSource { Reads = { Rows }, Edits = { DateTimeOffset.Parse("2026-12-01T00:00:00Z") } };
+        var before = await CheckRun.SourceDigestAsync(new FakeSource { Reads = { Rows } }, Kinds, null, null);
+        var rep = (await new CheckRun(SamePortal()).RunAsync(src, Item, "l", Kinds, null, null, null)).Report!;
+        Assert.Equal(rep.SourceDigest, before);
+    }
+
+    [Fact]
     public async Task An_unchanged_pair_with_an_unchanged_source_matches_and_the_source_is_read_twice()
     {
         var src = new FakeSource { Reads = { Rows }, Edits = { DateTimeOffset.Parse("2026-12-01T00:00:00Z") } };

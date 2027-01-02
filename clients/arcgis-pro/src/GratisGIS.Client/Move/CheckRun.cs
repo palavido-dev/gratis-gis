@@ -141,6 +141,24 @@ public sealed class CheckRun
         return report;
     }
 
+    /// <summary>
+    /// The digest of the source's row hashes, taken the same way as the check takes its own. Read before a copy, it is the source's fingerprint: if the check's digest
+    /// is the same afterwards, the source did not change in between. Reads the source once and keeps only the digest.
+    /// </summary>
+    public static async Task<string> SourceDigestAsync(ISourceLayer source, IReadOnlyDictionary<string, HashKind> kinds, Grid? grid, OffsetWriter? offsets, CancellationToken ct = default)
+    {
+        var hashed = kinds.OrderBy(k => k.Key, StringComparer.Ordinal).Select(k => new HashedField(k.Key, k.Value)).ToList();
+        var adapter = new SourceValueAdapter(offsets);
+        var digest = new MarkerDigest();
+        var count = 0;
+        await foreach (var r in source.ReadRowsAsync(ct).ConfigureAwait(false))
+        {
+            if (++count > MaxRows) throw new RowHashRefused(TooMany("source"));
+            digest.Add(HashOne(adapter, hashed, grid, source.HasShapes, r));
+        }
+        return digest.Result();
+    }
+
     internal static string TooMany(string side) =>
         $"The {side} layer has more than {MaxRows:N0} rows. Checking a layer that big is not available yet, because how much memory it needs has not been measured. Nothing was compared.";
 
