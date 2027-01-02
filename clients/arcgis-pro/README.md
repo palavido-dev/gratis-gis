@@ -67,4 +67,6 @@ Browser sign-in uses the Keycloak client `arcgis-pro-addin` (public, PKCE, loopb
 
 Everything else goes through the existing API: `/api/items`, `/api/ingest/stage`, import jobs, the ArcGIS-compatible FeatureServer, and `/api/users/me/api-keys`.
 
+Pro waits up to 10 minutes for the browser to come back. If the wait ends, or the portal turns the sign-in code down, the message says which and what the portal said, and the pane goes back to the Sign in button. Each sign-in writes its steps (with no token, code or state value) to `%LOCALAPPDATA%\\GratisGIS\\ProAddIn\\signin.log`; attach that file to a report about signing in.
+
 Layers added to a Pro map are plain FeatureServer URLs, so no token is saved in the project. Pro signs in to them itself the first time (user name plus a personal API key as the password, the same prompt it shows for any secured service) and keeps that in its own credential store. Whether Pro renews that sign-in cleanly is something to confirm on the first test.

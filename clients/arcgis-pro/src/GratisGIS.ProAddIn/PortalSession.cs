@@ -47,6 +47,10 @@ internal sealed class DpapiTokenStore : ITokenStore
 /// </summary>
 internal sealed class PortalSession
 {
+    /// <summary>How long Pro waits for the browser to come back. People do take a few minutes, and the code is only used once they are back.</summary>
+    public static readonly TimeSpan SignInWait = TimeSpan.FromMinutes(10);
+    /// <summary>Plain text steps of each sign-in, with no token or code. Attach it to a report about signing in.</summary>
+    public static readonly GratisGIS.Client.Auth.SignInLog SignInLog = new(Path.Combine(Dir, "signin.log"));
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(10) };
     private readonly DpapiTokenStore _store = new();
     private OAuthCredential? _oauth;
@@ -83,8 +87,8 @@ internal sealed class PortalSession
     public async Task SignInWithBrowserAsync(string portalInput, CancellationToken ct = default)
     {
         var (info, url) = await PortalDiscovery.DiscoverAsync(Http, portalInput, ct);
-        var oauth = new OAuthClient(Http, info);
-        var tokens = await oauth.SignInAsync(u => Process.Start(new ProcessStartInfo(u) { UseShellExecute = true }), TimeSpan.FromMinutes(3), ct);
+        var oauth = new OAuthClient(Http, info, log: SignInLog.Write);
+        var tokens = await oauth.SignInAsync(u => Process.Start(new ProcessStartInfo(u) { UseShellExecute = true }), SignInWait, ct);
         var previous = new[] { PortalUrl, LastPortalUrl }; // read before attaching: attaching replaces both
         _store.Save(url, tokens);
         try { await AttachAsync(url, info, new OAuthCredential(oauth, _store, url, tokens), ct); }
@@ -113,7 +117,7 @@ internal sealed class PortalSession
         PortalInfo info; string url;
         try { (info, url) = await PortalDiscovery.DiscoverAsync(Http, portalUrl, ct); }
         catch (PortalException) { return false; }
-        var cred = new OAuthCredential(new OAuthClient(Http, info), _store, url);
+        var cred = new OAuthCredential(new OAuthClient(Http, info, log: SignInLog.Write), _store, url);
         if (!cred.HasSession) return false;
         try { await AttachAsync(url, info, cred, ct); return true; }
         catch (PortalException ex)
