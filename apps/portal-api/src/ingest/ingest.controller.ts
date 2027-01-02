@@ -66,6 +66,7 @@ import {
   discardDiskUpload,
   takeContainedDiskUpload,
 } from './ingest-disk-path.js';
+import { abortWhenCallerLeaves, withIngestDeadline } from './ingest-deadline.js';
 import {
   acquireIngestSlot,
   assertIngestDiskRoomAt,
@@ -154,6 +155,7 @@ export class IngestController {
   private async reserveAndProbe(
     user: AuthUser,
     staged: { stagingId: string; filePath: string; sizeBytes: number },
+    signal?: AbortSignal,
   ): Promise<{
     stagingId: string;
     driver: string;
@@ -166,7 +168,10 @@ export class IngestController {
       throw err;
     }
     try {
-      const probe = await this.ingest.probeFileFromPath(staged.filePath);
+      const probe = await withIngestDeadline(this.ingest.probeFileFromPath(staged.filePath), {
+        signal,
+        what: `Probe of staging ${staged.stagingId}`,
+      });
       await this.staging.recordLayerCounts(staged.stagingId, user.id, probe.layers);
       return {
         stagingId: staged.stagingId,
@@ -231,9 +236,12 @@ export class IngestController {
       const contained = takeContainedDiskUpload(req);
       let release: (() => void) | undefined;
       try {
-        release = acquireIngestSlot(user.id);
+        release = acquireIngestSlot(user.id, 'probe');
         await assertIngestDiskRoomAt(contained.directory, file.size);
-        return await this.ingest.probeFileFromPath(contained.filePath);
+        return await withIngestDeadline(this.ingest.probeFileFromPath(contained.filePath), {
+          signal: abortWhenCallerLeaves(req),
+          what: `Probe of ${file.originalname}`,
+        });
       } finally {
         release?.();
         await rm(contained.directory, { recursive: true, force: true }).catch(
@@ -284,7 +292,7 @@ export class IngestController {
       const contained = takeContainedDiskUpload(req);
       let release: (() => void) | undefined;
       try {
-        release = acquireIngestSlot(user.id);
+        release = acquireIngestSlot(user.id, 'to-geojson');
         await assertIngestDiskRoomAt(contained.directory, file.size);
         return await this.ingest.fileToGeoJsonFromPath(
           contained.filePath,
@@ -334,7 +342,7 @@ export class IngestController {
       const contained = takeContainedDiskUpload(req);
       let release: (() => void) | undefined;
       try {
-        release = acquireIngestSlot(user.id);
+        release = acquireIngestSlot(user.id, 'stage');
         await assertIngestDiskRoomAt(contained.directory, file.size);
         const staged = await this.staging.stageFromPath({
           filePath: contained.filePath,
@@ -344,7 +352,7 @@ export class IngestController {
         await rm(contained.directory, { recursive: true, force: true }).catch(
           () => {},
         );
-        return await this.reserveAndProbe(user, staged);
+        return await this.reserveAndProbe(user, staged, abortWhenCallerLeaves(req));
       } finally {
         release?.();
         await rm(contained.directory, { recursive: true, force: true }).catch(
@@ -406,7 +414,7 @@ export class IngestController {
     const claims = uploads.claimsFor(user.id, body.handle);
     let release: (() => void) | undefined;
     try {
-      release = acquireIngestSlot(user.id);
+      release = acquireIngestSlot(user.id, 'upload-complete');
       await assertIngestDiskRoomAt(stagingDiskPath(), claims.size);
       const staged = await uploads.completeToStaging(claims);
       return await this.reserveAndProbe(user, staged);
@@ -475,7 +483,7 @@ export class IngestController {
       // field clients reference.
       assertNotV3DataLayer(item);
 
-      release = acquireIngestSlot(user.id);
+      release = acquireIngestSlot(user.id, 'ingest-into-layer');
       await assertIngestDiskRoomAt(contained.directory, file.size);
       const { geojson, fields, driver, sourceSrs } =
         await this.ingest.fileToGeoJsonFromPath(
@@ -729,7 +737,7 @@ export class IngestController {
       // Same per-user and global slot the other four upload routes take.
       // This route streams for minutes over a file up to 1 GB, so it is
       // the one that most needs the cap. Released in the finally below.
-      releaseSlot = acquireIngestSlot(user.id);
+      releaseSlot = acquireIngestSlot(user.id, 'import-layer');
       if (stagingId) {
         const staged = await this.staging.getStaging(stagingId, user.id);
         sourcePath = staged.filePath;

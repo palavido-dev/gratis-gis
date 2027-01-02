@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { HttpException, HttpStatus } from '@nestjs/common';
+import { HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { statfs } from 'node:fs/promises';
 
 /**
@@ -16,6 +16,17 @@ export const INGEST_DISK_HEADROOM_BYTES = 256 * 1024 * 1024;
 
 let globalInFlight = 0;
 const perUser = new Map<string, number>();
+const log = new Logger('IngestSlots');
+
+/** Who holds a slot, since when, and for what: what an operator needs to see when imports stay refused. */
+const holders = new Map<symbol, { userId: string; label: string; since: number }>();
+
+/** The slots held right now, oldest first. For the log line on a refusal and for tests. */
+export function ingestSlotHolders(now = Date.now()): Array<{ userId: string; label: string; heldSeconds: number }> {
+  return [...holders.values()]
+    .sort((a, b) => a.since - b.since)
+    .map((h) => ({ userId: h.userId, label: h.label, heldSeconds: Math.round((now - h.since) / 1000) }));
+}
 
 export class IngestBusyException extends HttpException {
   constructor() {
@@ -40,17 +51,27 @@ export class IngestDiskException extends HttpException {
  * request is finished, including on failure. The check and the
  * increment are synchronous so two requests cannot both pass.
  */
-export function acquireIngestSlot(userId: string): () => void {
+export function acquireIngestSlot(userId: string, label = 'import'): () => void {
   const mine = perUser.get(userId) ?? 0;
   if (mine >= MAX_PER_USER || globalInFlight >= MAX_GLOBAL) {
+    // A slot is never taken away from work that is really running, so a refusal that lasts is a slot
+    // something forgot to give back. Naming who holds each one, and for how long, is how it is found.
+    log.warn(
+      `Import refused for ${userId}: ${ingestSlotHolders()
+        .map((h) => `${h.userId} ${h.label} for ${h.heldSeconds}s`)
+        .join('; ') || 'no holder recorded'}`,
+    );
     throw new IngestBusyException();
   }
   perUser.set(userId, mine + 1);
   globalInFlight += 1;
+  const token = Symbol(userId);
+  holders.set(token, { userId, label, since: Date.now() });
   let released = false;
   return () => {
     if (released) return;
     released = true;
+    holders.delete(token);
     globalInFlight -= 1;
     const next = (perUser.get(userId) ?? 1) - 1;
     if (next <= 0) perUser.delete(userId);
@@ -62,6 +83,7 @@ export function acquireIngestSlot(userId: string): () => void {
 export function resetIngestSlotsForTests(): void {
   globalInFlight = 0;
   perUser.clear();
+  holders.clear();
 }
 
 export function assertIngestDiskRoom(
