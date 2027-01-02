@@ -121,8 +121,10 @@ struct CollectionPageView<Extras: View>: View {
                     .accessibilityIdentifier("collection.new_record")
                 }
             } else if !state.hasLayers {
-                // Nothing on the device to fill in yet: fetch the forms (no records, no map) so the person can start now.
-                Button(action: actions.startOnline) { Text("collection_start_online") }
+                // Nothing on the device to fill in yet: one tap fetches the forms (no records, no map) and opens the form.
+                Button(action: actions.startOnline) {
+                    Label { Text("collection_new_survey") } icon: { FieldIcon(FieldIcons.plus, size: 20) }
+                }
                     .buttonStyle(PrimaryButtonStyle())
                     .disabled(state.preparing || !state.online)
                     .accessibilityIdentifier("collection.start_online")

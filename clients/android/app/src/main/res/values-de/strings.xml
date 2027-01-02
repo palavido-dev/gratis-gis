@@ -67,7 +67,6 @@
     <string name="collection_draft_unknown_layer">Objekt</string>
     <string name="collection_new_survey">Neue Erfassung</string>
     <string name="collection_new_named">Neu: %1$s</string>
-    <string name="collection_start_online">Ohne Download starten</string>
     <string name="collection_waiting_title">Wartet auf das Senden</string>
     <string name="collection_queued_row">%1$s, %2$s, eingereiht %3$s</string>
     <plurals name="collections_drafts">
@@ -168,6 +167,8 @@
     <string name="collections_manage">Diese Sammlung verwalten</string>
     <string name="collection_open_online">Nur online öffnen</string>
     <string name="collection_open_online_needs_connection">Braucht eine Verbindung</string>
+    <string name="collection_fetch_no_access">Sie haben keinen Zugriff auf die Formulare dieser Sammlung.</string>
+    <string name="collection_fetch_failed">Die Formulare konnten nicht geladen werden. Versuchen Sie es erneut.</string>
     <string name="location_bar_not_set">Nicht gesetzt</string>
     <string name="location_bar_update_point">Punkt aktualisieren</string>
     <string name="location_bar_undo">Rückgängig</string>

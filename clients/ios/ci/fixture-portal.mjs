@@ -15,6 +15,7 @@
 //   POST /__fixture/set?attachments=<n>   how many attachments every feature reports having
 //   POST /__fixture/set?storedfiles=<n>   how many files a record's Document question already holds
 //   POST /__fixture/set?slider=1   add a 0 to 100 slider question to the form (the iPhone-only VoiceOver test)
+//   POST /__fixture/set?formfirst=1   also list the form-only collection (no map, one table), as the Android fixture does
 import { createServer } from 'node:https';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -33,6 +34,9 @@ const IDS = {
   map: '00000000-0000-4000-8000-0000000000a1',
   dataLayer: '00000000-0000-4000-8000-0000000000d1',
   form: '00000000-0000-4000-8000-0000000000f1',
+  // The form-only collection and its one table (/__fixture/set?formfirst=1), the same items the Android fixture lists.
+  formCollection: '00000000-0000-4000-8000-0000000000c2',
+  formDataLayer: '00000000-0000-4000-8000-0000000000d2',
 };
 const LAYER_KEYS = ['points', 'lines', 'polygons'];
 // A related table (visits to a sample point): added to the data layer here, not in the fixtures shared with Android.
@@ -53,6 +57,8 @@ let storedFiles = 0;
 let withSlider = false;
 // Whether the form carries an image hotspot question with an inline picture (/__fixture/set?hotspot=1). The iPhone tests alone ask for it.
 let withHotspot = false;
+// Whether the list also holds the form-only collection (/__fixture/set?formfirst=1). The iPhone tests alone ask for it.
+let withFormFirst = false;
 // Whether the form carries a sketch question (/__fixture/set?sketch=1). The iPhone tests alone ask for it.
 let withSketch = false;
 // A 1 x 1 pixel PNG, so a feature's attachment is a real picture the app can decode.
@@ -181,7 +187,10 @@ function route(req, res, url, body) {
     }));
   }
   if (method === 'GET' && path === '/api/items') {
-    return ok(res, text(url.searchParams.get('type') === 'basemap' ? 'items-basemaps.json' : 'items-collections.json'));
+    if (url.searchParams.get('type') === 'basemap') return ok(res, text('items-basemaps.json'));
+    const collections = JSON.parse(text('items-collections.json'));
+    if (withFormFirst) collections.push(JSON.parse(text('item-formfirst-collection.json')));
+    return ok(res, JSON.stringify(collections));
   }
   if (path.startsWith('/api/items/')) return itemsRoute(req, res, url, body, path.slice('/api/items/'.length).split('/'));
   if (method === 'POST' && path === '/api/storage/presign-upload') {
@@ -204,7 +213,10 @@ function itemsRoute(req, res, url, body, parts) {
   const method = req.method;
   const [id, second, key, ...tail] = parts;
   if (parts.length === 1 && method === 'GET') {
-    const files = { [IDS.collection]: 'item-collection.json', [IDS.map]: 'item-map.json', [IDS.dataLayer]: 'item-datalayer.json', [IDS.form]: 'item-form.json' };
+    const files = {
+      [IDS.collection]: 'item-collection.json', [IDS.map]: 'item-map.json', [IDS.dataLayer]: 'item-datalayer.json', [IDS.form]: 'item-form.json',
+      [IDS.formCollection]: 'item-formfirst-collection.json', [IDS.formDataLayer]: 'item-formfirst-datalayer.json',
+    };
     if (id === IDS.form) {
       // The shared form has no location question; the iOS tests add one so the form can be placed on a map (pick on map).
       const form = JSON.parse(text(files[id]));
@@ -239,6 +251,14 @@ function itemsRoute(req, res, url, body, parts) {
   if (method === 'GET' && parts.length === 4 && second === 'offline-packages' && parts[3] === 'file' && id === IDS.collection) {
     res.writeHead(200, { 'content-type': 'application/octet-stream' });
     return res.end(bytes('basemap.pmtiles'));
+  }
+  if (id === IDS.formDataLayer && second === 'layers' && parts.length >= 4) {
+    // The form-only collection's one table has no records and no shape.
+    if (key !== 'responses') return refuse(res, 404, `No layer ${key}`);
+    if (method === 'GET' && tail.join('/') === 'geojson') return ok(res, JSON.stringify({ type: 'FeatureCollection', features: [] }));
+    if (method === 'GET' && tail.join('/') === 'delta') return ok(res, text('layer-delta.json'));
+    if (method === 'GET' && tail.join('/') === 'features') return ok(res, JSON.stringify({ type: 'FeatureCollection', features: [] }));
+    return refuse(res, 404, `fixture has no route for ${method} /api/items/${parts.join('/')}`);
   }
   if (id === IDS.dataLayer && second === 'layers' && parts.length >= 4) {
     if (!LAYER_KEYS.includes(key) && key !== TABLE_KEY) return refuse(res, 404, `No layer ${key}`);
@@ -324,12 +344,12 @@ const server = createServer({ cert: readFileSync(args.cert), key: readFileSync(a
         if (seenCalls.size > 500) seenCalls.delete(seenCalls.values().next().value);
       }
       if (url.pathname === '/__fixture/requests') return ok(res, JSON.stringify(log));
-      if (url.pathname === '/__fixture/reset') { log = []; failures = []; attachments = 0; storedFiles = 0; withSlider = false; withHotspot = false; withSketch = false; return ok(res, '{}'); }
+      if (url.pathname === '/__fixture/reset') { log = []; failures = []; attachments = 0; storedFiles = 0; withSlider = false; withHotspot = false; withSketch = false; withFormFirst = false; return ok(res, '{}'); }
       if (url.pathname === '/__fixture/fail') {
         failures.push({ path: url.searchParams.get('path') ?? '', status: Number(url.searchParams.get('status') ?? 500), times: Number(url.searchParams.get('times') ?? 1) });
         return ok(res, '{}');
       }
-      if (url.pathname === '/__fixture/set') { attachments = Number(url.searchParams.get('attachments') ?? attachments); storedFiles = Number(url.searchParams.get('storedfiles') ?? storedFiles); withSlider = url.searchParams.get('slider') === '1' ? true : url.searchParams.get('slider') === '0' ? false : withSlider; withHotspot = url.searchParams.get('hotspot') === '1' ? true : url.searchParams.get('hotspot') === '0' ? false : withHotspot; withSketch = url.searchParams.get('sketch') === '1' ? true : url.searchParams.get('sketch') === '0' ? false : withSketch; return ok(res, '{}'); }
+      if (url.pathname === '/__fixture/set') { attachments = Number(url.searchParams.get('attachments') ?? attachments); storedFiles = Number(url.searchParams.get('storedfiles') ?? storedFiles); withSlider = url.searchParams.get('slider') === '1' ? true : url.searchParams.get('slider') === '0' ? false : withSlider; withHotspot = url.searchParams.get('hotspot') === '1' ? true : url.searchParams.get('hotspot') === '0' ? false : withHotspot; withSketch = url.searchParams.get('sketch') === '1' ? true : url.searchParams.get('sketch') === '0' ? false : withSketch; withFormFirst = url.searchParams.get('formfirst') === '1' ? true : url.searchParams.get('formfirst') === '0' ? false : withFormFirst; return ok(res, '{}'); }
       return refuse(res, 404, 'no such hook');
     }
     const entry = { method: req.method, path: url.pathname, query: url.search.slice(1), authorization: req.headers.authorization ?? null, body: body.slice(0, 4000), status: 0 };

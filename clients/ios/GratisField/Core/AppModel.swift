@@ -539,14 +539,19 @@ final class AppModel: ObservableObject {
     /// download or area package of the same collection (same lock). Returns false when it could not be done.
     @discardableResult
     func provision(collectionId: String) async -> Bool {
-        guard let client, let scope = await accountScope() else { return false }
+        await provisionOutcome(collectionId: collectionId) == nil
+    }
+
+    /// [provision], saying why when it could not be done (nil when it was).
+    func provisionOutcome(collectionId: String) async -> FormFetchProblem? {
+        guard let client, let scope = await accountScope() else { return .signIn }
         if let stored = try? await database.collection(id: collectionId), scope.ownsCollection(stored) {
             // In the background: a weak signal must not hold the map back. The link shows from the next open.
             if stored.downloadedAt == nil { Task { await self.refreshNetworkLink(stored, client: client) } }
-            return true
+            return nil
         }
         if engine == nil { engine = try? FieldEngine.load() }
-        guard let engine, let supportDir = try? FieldDatabase.supportDirectory() else { return false }
+        guard let engine, let supportDir = try? FieldDatabase.supportDirectory() else { return .other }
         let layerCodes = DownloadRules.sendsLayerCodes(portal?.version)
         do {
             let asked = Date()
@@ -566,11 +571,11 @@ final class AppModel: ObservableObject {
                 _ = try await downloader.download(item, scope: scope, schemasOnly: true) { _ in }
                 MapOpenLog.note("provision: schemas stored (\(MapOpenLog.ms(since: asked)) ms)")
             }
-            return true
+            return nil
         } catch {
             MapOpenLog.note("provision: failed: \(error)")
             LiveOpenNote.shared.note(error)
-            return false
+            return FormFetchProblem(error)
         }
     }
 

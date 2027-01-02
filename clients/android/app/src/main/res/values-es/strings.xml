@@ -67,7 +67,6 @@
     <string name="collection_draft_unknown_layer">Elemento</string>
     <string name="collection_new_survey">Nueva encuesta</string>
     <string name="collection_new_named">Nuevo: %1$s</string>
-    <string name="collection_start_online">Empezar sin descargar</string>
     <string name="collection_waiting_title">Esperando para enviar</string>
     <string name="collection_queued_row">%1$s, %2$s, en cola %3$s</string>
     <plurals name="collections_drafts">
@@ -168,6 +167,8 @@
     <string name="collections_manage">Administrar esta colección</string>
     <string name="collection_open_online">Abrir solo en línea</string>
     <string name="collection_open_online_needs_connection">Necesita conexión</string>
+    <string name="collection_fetch_no_access">No tiene acceso a los formularios de esta colección.</string>
+    <string name="collection_fetch_failed">No se pudieron obtener los formularios. Inténtelo de nuevo.</string>
     <string name="location_bar_not_set">Sin definir</string>
     <string name="location_bar_update_point">Actualizar punto</string>
     <string name="location_bar_undo">Deshacer</string>
