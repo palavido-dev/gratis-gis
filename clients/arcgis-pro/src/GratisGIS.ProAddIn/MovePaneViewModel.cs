@@ -159,8 +159,8 @@ internal sealed class MovePaneViewModel : DockPane
     }
 
     /// <summary>
-    /// Compares each coded domain with the portal's pick list of the same name. Read only. Any failure, or two lists with one name, leaves the
-    /// layer "not compared" with the reason; a domain is never reported as new because the portal could not be asked.
+    /// Compares each coded domain with the portal's pick list of the same name. Read only. Any failure, or two lists with one name, leaves only that
+    /// list "not compared" with the reason; a domain is never reported as new because the portal could not be asked.
     /// </summary>
     private static async Task<LayerFacts> WithPickListsAsync(LayerFacts facts, CancellationToken ct)
     {
@@ -173,9 +173,10 @@ internal sealed class MovePaneViewModel : DockPane
         foreach (var d in facts.Domains)
         {
             if (d.Kind != DomainKind.Coded || d.Codes is null) { domains.Add(d); continue; }
-            var (compared, match) = PickListCompare.Compare(d.Name, d.Codes, await api.TryFindByNameAsync(d.Name, ct));
-            if (!compared)
-                return facts with { PortalListsCompared = false, PickListsNotComparedBecause = $"The portal's pick lists named \"{d.Name}\" could not be read, there is more than one, or one differs only in capital letters." };
+            var found = await api.TryFindByNameAsync(d.Name, ct);
+            var (compared, match) = PickListCompare.Compare(d.Name, d.Codes, found);
+            // One list that cannot be matched is reported on its own. The other lists are still checked.
+            if (!compared) { domains.Add(d with { NotComparedBecause = PickListCompare.WhyNot(d.Name, found) ?? "It could not be compared." }); continue; }
             domains.Add(d with { PortalList = match });
         }
         return facts with { Domains = domains, PortalListsCompared = true };

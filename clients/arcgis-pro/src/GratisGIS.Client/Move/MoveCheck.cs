@@ -275,6 +275,8 @@ public static class MoveCheck
                     "Accept adding them, or rename the domain.", subject: d.Name);
             else if (d.PortalList is { } same && same.SameValues)
                 Info("pick-list-same", $"{d.Name}: the portal already has this list", $"\"{same.Title}\" is used for {Plural(d.UsedByFields, "field", "fields")}.");
+            else if (d.NotComparedBecause is { } notCompared)
+                NotChecked("pick-list-not-compared", $"{d.Name}: not compared with the portal's lists", notCompared + " Whether the portal already holds this list, or would get a new one, is not known.");
             else if (f.MayCreatePickLists == false)
                 Stop("pick-list-permission", $"{d.Name} needs a pick list and you may not create one", "Pick lists are shared across the organization.", "Ask someone who may create pick lists to create it, then run the check again.");
             else if (f.PortalListsCompared)
