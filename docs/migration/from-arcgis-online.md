@@ -5,7 +5,7 @@ self-hosted GratisGIS portal. Covers what GratisGIS supports, what
 to export from AGO, how to import, what survives the round-trip,
 and what doesn't.
 
-> **Status:** GratisGIS is a self-hosted portal, a field PWA, and
+> **Status:** GratisGIS is a self-hosted portal, native iPhone and Android field apps, and
 > a QGIS plugin. It is not a full ArcGIS Online replacement. Forms,
 > field collection and the portal are ready for real work. The app
 > builder is smaller than Experience Builder, and XLSForm surveys

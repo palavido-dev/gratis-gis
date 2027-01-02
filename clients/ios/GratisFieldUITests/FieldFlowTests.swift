@@ -516,10 +516,8 @@ final class FieldFlowTests: FieldUITestCase {
         for _ in 0..<8 where !save.isHittable { app.swipeUp() }
         XCTAssertTrue(waitFor(save, 10, "the form has no Save draft"))
         save.tap()
-        sleep(2)
-        let back = app.buttons["Back"].firstMatch
-        XCTAssertTrue(waitFor(back, 10, "the form has no Back"))
-        back.tap()
+        // Save draft closes the form and says so where the person lands.
+        XCTAssertTrue(waitFor(app.staticTexts["Draft saved"], 10, "Save draft did not say the draft was saved"))
         let chip = app.buttons["Drafts"]
         XCTAssertTrue(waitFor(chip, 20, "the map does not offer the saved draft"))
         chip.tap()
@@ -1071,10 +1069,6 @@ final class FieldFlowTests: FieldUITestCase {
         for _ in 0..<8 where !save.isHittable { app.swipeUp() }
         XCTAssertTrue(waitFor(save, 10, "the form has no Save draft"))
         save.tap()
-        sleep(2)
-        let formBack = app.buttons["Back"].firstMatch
-        XCTAssertTrue(waitFor(formBack, 10, "the form has no Back"))
-        formBack.tap()
         XCTAssertTrue(waitFor(element("capture.add"), 20, "the map did not come back after the draft was saved"))
         // Close the app and open it again with the collection forgotten but the draft kept.
         app.terminate()

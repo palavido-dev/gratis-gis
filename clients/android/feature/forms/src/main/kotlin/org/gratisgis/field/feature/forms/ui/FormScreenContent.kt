@@ -141,7 +141,7 @@ fun FormScreenContent(
   val tight = typing && maxHeight < KEYBOARD_TIGHT_DP.dp
   Column(modifier = Modifier.fillMaxSize().testTag("screen.form")) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-      TextButton(onClick = onBack, modifier = Modifier.testTag("form.back")) { Text(stringResource(R.string.form_back)) }
+      TextButton(onClick = onBack, modifier = Modifier.testTag("form.back")) { Text(stringResource(R.string.form_close)) }
       Column(Modifier.padding(start = 8.dp).weight(1f)) {
         Text(title, style = MaterialTheme.typography.titleLarge)
         if (paged && !drainOnly && !squeezed) {

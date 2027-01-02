@@ -944,6 +944,7 @@ async function replayFeatureRecord(r, db) {
       headers: {
         'content-type': 'application/json',
         'x-data-collection-id': r.dataCollectionId,
+        'x-gratis-offline-replay': '1',
       },
       body: JSON.stringify({
         features: [
@@ -967,7 +968,7 @@ async function replayFeatureRecord(r, db) {
     );
     const checkRes = await fetch(layerPath + '/' + r.globalId, {
       method: 'PATCH',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'x-gratis-offline-replay': '1' },
       body: JSON.stringify(Object.assign({}, patchBody, { checkOnly: true })),
     });
     if (await isEchoConflict(checkRes, r)) return 'done';
@@ -981,7 +982,7 @@ async function replayFeatureRecord(r, db) {
     }
     res = await fetch(layerPath + '/' + r.globalId, {
       method: 'PATCH',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'x-gratis-offline-replay': '1' },
       body: JSON.stringify(patchBody),
     });
     if (await isEchoConflict(res, r)) return 'done';
@@ -1000,7 +1001,7 @@ async function replayFeatureRecord(r, db) {
       : {};
     const checkRes = await fetch(layerPath + '/' + r.globalId, {
       method: 'DELETE',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'x-gratis-offline-replay': '1' },
       body: JSON.stringify(Object.assign({}, deleteBody, { checkOnly: true })),
     });
     const checkOutcome = replayOutcomeForStatus(checkRes.status, r.op, await errorCodeOf(checkRes));
@@ -1016,7 +1017,7 @@ async function replayFeatureRecord(r, db) {
       r.baseObservationId
         ? {
             method: 'DELETE',
-            headers: { 'content-type': 'application/json' },
+            headers: { 'content-type': 'application/json', 'x-gratis-offline-replay': '1' },
             body: JSON.stringify(deleteBody),
           }
         : { method: 'DELETE' },

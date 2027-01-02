@@ -2,6 +2,7 @@
 import { endRepeatOnPhoneRead } from './move-repeat-db.js';
 import {
   BadRequestException,
+  ConflictException,
   Body,
   Controller,
   Delete,
@@ -86,6 +87,20 @@ import { McpReadable } from '../auth/mcp-decorators.js';
 import { PrintReadable } from '../auth/print-readable.decorator.js';
 import { AuthSyncService, type AuthUser } from '../auth/auth-sync.service.js';
 import { isValidNewFieldName, NEW_NAME_RULE, renameProblem, withFieldRenamed } from './field-rename.js';
+import {
+  builtListCodes,
+  fieldProblem,
+  mergeMapping,
+  outsideValues,
+  planOutsideFixes,
+  withPickListEntries,
+  PICK_LIST_HARD_LIMIT,
+  PICK_LIST_WARN_AT,
+  pickListValues,
+  planPickList,
+  planProblem,
+  withFieldPickList,
+} from './pick-list-from-values.js';
 import { newCalculatedField, withFieldAdded, withFieldRemoved } from './calculate-new-field.js';
 import { ItemsService } from '../items/items.service.js';
 import { resolveV3LayerAccess } from './layer-access.js';
@@ -189,6 +204,63 @@ export class CalculateFieldDto {
 export class RenameFieldDto {
   @IsString() from!: string;
   @IsString() to!: string;
+}
+
+export class PickListFromValuesDto {
+  @IsString() field!: string;
+  /** The list entries the person confirmed in the preview; a different list now stops the conversion. */
+  @IsOptional() @IsArray() @ArrayMaxSize(1000) @IsString({ each: true }) expectedEntries?: string[];
+  /** Combine spellings that differ only in case or spaces, rewriting the records that use the others. */
+  @IsOptional() @IsBoolean() merge?: boolean;
+}
+
+class PickListFixDto {
+  @IsString() from!: string;
+  @IsOptional() @IsString() to?: string;
+  @IsOptional() @IsBoolean() add?: boolean;
+}
+
+export class FixPickListOutsideDto {
+  @IsString() field!: string;
+  @IsArray() @ArrayMaxSize(1000) @ValidateNested({ each: true }) @Type(() => PickListFixDto) fixes!: PickListFixDto[];
+}
+
+/** The preview as the screen reads it. */
+function pickListPreviewBody(field: string, plan: ReturnType<typeof planPickList>, truncated: boolean) {
+  return {
+    field,
+    groups: plan.groups,
+    blankCount: plan.blankCount,
+    filledCount: plan.filledCount,
+    duplicateGroups: plan.duplicateGroups,
+    recordsToMerge: plan.recordsToMerge,
+    entriesUnmerged: plan.entriesUnmerged,
+    entriesMerged: plan.entriesMerged,
+    warnAt: PICK_LIST_WARN_AT,
+    hardLimit: PICK_LIST_HARD_LIMIT,
+    problemUnmerged: planProblem(plan, false, truncated),
+    problemMerged: planProblem(plan, true, truncated),
+  };
+}
+
+function sameEntries(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  const x = [...a].sort();
+  const y = [...b].sort();
+  return x.every((v, i) => v === y[i]);
+}
+
+/** The values are not what the person previewed. Nothing was converted; the new preview is in the body. */
+function valuesChanged(preview: ReturnType<typeof pickListPreviewBody>, merged = 0): ConflictException {
+  return new ConflictException({
+    statusCode: 409,
+    error: 'Conflict',
+    code: 'values-changed',
+    message:
+      'The values in this field changed while you were looking. Nothing was converted. Look at the updated list and try again.',
+    merged,
+    preview,
+  });
 }
 
 class AppendFeaturesBodyDto {
@@ -2607,6 +2679,178 @@ export class DataLayerFeaturesController {
       }
       throw err;
     }
+  }
+
+  /**
+   * What "Convert to pick list" would do to a text field: its different values with counts, spellings that
+   * differ only in case or spaces, and whether a list can be built. Writes nothing.
+   */
+  @Post('features/pick-list-preview')
+  async pickListPreview(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Body() body: PickListFromValuesDto,
+  ) {
+    const { plan, truncated } = await this.pickListPlanFor(user, itemId, layerId, body.field);
+    return pickListPreviewBody(body.field, plan, truncated);
+  }
+
+  /**
+   * Turn a text field's existing values into its pick list. With `merge`, spellings that differ only in case
+   * or spaces are first rewritten to one spelling, row by row through the normal update path (history, sync and
+   * restore to a time see each change). The values are counted again once the rewrite is done and right before
+   * the schema changes; if they are not what the person previewed, nothing is converted and the new preview
+   * comes back (409, code `values-changed`). The schema change is last, so a stop partway leaves tidier values
+   * and no list, never a list that records break; running it again finishes.
+   */
+  @Post('features/convert-to-pick-list')
+  async convertToPickList(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Body() body: PickListFromValuesDto,
+  ) {
+    const merge = body.merge === true;
+    const { plan, truncated, item, isTable } = await this.pickListPlanFor(user, itemId, layerId, body.field);
+    const problem = planProblem(plan, merge, truncated);
+    if (problem) throw new BadRequestException(problem);
+    const wanted = pickListValues(plan, merge);
+    // What the person confirmed. A client that sends it must see the same list; one that does not gets the
+    // list as it is now (an API call has no preview to compare with).
+    if (body.expectedEntries !== undefined && !sameEntries(body.expectedEntries, wanted.map((v) => v.code))) {
+      throw valuesChanged(pickListPreviewBody(body.field, plan, truncated));
+    }
+    let merged = 0;
+    if (merge && plan.recordsToMerge > 0) {
+      const done = await this.v3.rewriteFieldText({
+        itemId,
+        layerId,
+        field: body.field,
+        mapping: mergeMapping(plan),
+        user,
+        isTable,
+      });
+      merged = done.rewritten;
+    }
+    // Count again, after the rewrite: a value saved since the preview (a phone syncing, someone typing) has to
+    // be in the list or the person has to see it first.
+    const recount = await this.pickListPlanFor(user, itemId, layerId, body.field);
+    const values = pickListValues(recount.plan, merge);
+    if (!sameEntries(wanted.map((v) => v.code), values.map((v) => v.code)) || (merge && recount.plan.recordsToMerge > 0)) {
+      throw valuesChanged(pickListPreviewBody(body.field, recount.plan, recount.truncated), merged);
+    }
+    const again = planProblem(recount.plan, merge, recount.truncated);
+    if (again) throw new BadRequestException(again);
+    // Read the item again: another person may have edited the schema while the rows were rewritten.
+    const fresh = await this.items.get(user, itemId);
+    const freshLayer = ((fresh.data as { layers?: Array<{ id?: string; fields?: FeatureField[] }> } | null)?.layers ?? []).find(
+      (l) => l.id === layerId,
+    );
+    const stillOk = freshLayer ? fieldProblem(freshLayer, body.field) : 'This layer no longer exists.';
+    if (stillOk) throw new ConflictException(stillOk);
+    await this.items.update(user, itemId, {
+      data: withFieldPickList(fresh.data ?? item.data, layerId, body.field, values) as Prisma.InputJsonValue,
+    });
+    return { field: body.field, entries: values.length, merged, blankCount: recount.plan.blankCount };
+  }
+
+  /**
+   * Values a list built from existing values does not have: the records a phone sent with a value off the
+   * list, or typed before the list existed on an older form copy. For the screen that lets the owner fix them.
+   */
+  @Post('features/pick-list-outside')
+  async pickListOutside(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Body() body: PickListFromValuesDto,
+  ) {
+    const { codes, rows, truncated } = await this.builtListValues(user, itemId, layerId, body.field);
+    const outside = outsideValues(codes, rows);
+    return {
+      field: body.field,
+      entries: codes,
+      outside,
+      records: outside.reduce((n, o) => n + o.count, 0),
+      truncated,
+    };
+  }
+
+  /**
+   * Fix values off a list built from existing values: each is rewritten to an entry already on the list, or
+   * added to the list as a new entry. The rows are rewritten through the normal update path, which also clears
+   * their review flag; added entries are saved last.
+   */
+  @Post('features/fix-pick-list-outside')
+  async fixPickListOutside(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Body() body: FixPickListOutsideDto,
+  ) {
+    const { codes, rows, isTable, item } = await this.builtListValues(user, itemId, layerId, body.field);
+    const outside = outsideValues(codes, rows);
+    const planned = planOutsideFixes(codes, outside, body.fixes);
+    if ('problem' in planned) throw new BadRequestException(planned.problem);
+    let rewritten = 0;
+    if (planned.mapping.size > 0) {
+      rewritten = (
+        await this.v3.rewriteFieldText({ itemId, layerId, field: body.field, mapping: planned.mapping, user, isTable })
+      ).rewritten;
+    }
+    if (planned.added.length > 0) {
+      // Entries first, rows after: a row set to an added entry would otherwise sit off the list for a moment.
+      // (Added values stay as they are in the rows, so nothing is rewritten for them.)
+      const fresh = await this.items.get(user, itemId);
+      await this.items.update(user, itemId, {
+        data: withPickListEntries(fresh.data ?? item.data, layerId, body.field, planned.added) as Prisma.InputJsonValue,
+      });
+    }
+    return { field: body.field, rewritten, added: planned.added.length };
+  }
+
+  /** Shared by the preview and the conversion: who may do it, what the field is, and its values counted. */
+  private async pickListPlanFor(user: AuthUser, itemId: string, layerId: string, field: string) {
+    const guard = await this.pickListGuard(user, itemId, layerId);
+    const problem = fieldProblem(guard.layer, field);
+    if (problem) throw new BadRequestException(problem);
+    const counted = await this.countFieldValues(itemId, layerId, field);
+    return { plan: planPickList(counted.rows as Array<{ value: string; count: number }>), truncated: counted.truncated, item: guard.item, isTable: guard.isTable };
+  }
+
+  /** Same guard for a list that already exists: who may fix it, and its values counted. */
+  private async builtListValues(user: AuthUser, itemId: string, layerId: string, field: string) {
+    const guard = await this.pickListGuard(user, itemId, layerId);
+    const codes = builtListCodes(guard.layer, field);
+    if (!codes) throw new BadRequestException('This field has no pick list that was built from its values.');
+    const counted = await this.countFieldValues(itemId, layerId, field);
+    return { codes, rows: counted.rows, truncated: counted.truncated, item: guard.item, isTable: guard.isTable };
+  }
+
+  /** The list is part of the layer's field settings: owner, admin or the Manage share, with unrestricted write. */
+  private async pickListGuard(user: AuthUser, itemId: string, layerId: string) {
+    await this.items.assertCanConfigure(user, itemId);
+    const { isTable, item, layer, scope } = await this.assertV3Layer(user, itemId, layerId, 'write');
+    // Merging rewrites any record, so a write limited to own rows or to an area is not enough.
+    if (scope.rowScope === 'own' || scope.geoLimit) {
+      throw new ForbiddenException(
+        'Making a pick list needs unrestricted edit access to the layer, because it looks at every record.',
+      );
+    }
+    return { isTable, item, layer: layer as unknown as Parameters<typeof fieldProblem>[0] };
+  }
+
+  private async countFieldValues(itemId: string, layerId: string, field: string) {
+    const counted = await this.v3.aggregateFeatures(itemId, layerId, {
+      groupBy: [field],
+      aggs: [{ op: 'count', as: 'n' }],
+      limit: 1000,
+    });
+    return {
+      rows: counted.groups.map((g) => ({ value: (g.key[field] ?? null) as string | null, count: Number(g.values.n ?? 0) })),
+      truncated: counted.truncated,
+    };
   }
 
   @GuestAllowed()

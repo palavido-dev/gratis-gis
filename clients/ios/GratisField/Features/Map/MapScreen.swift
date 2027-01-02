@@ -247,6 +247,10 @@ struct MapScreen: View {
     @State private var assistiveTechOn = Self.assistiveTechIsOn
     @State private var placingBarHeight: CGFloat = 0
     @State private var capture: CaptureModel?
+    /// Tells this screen when the capture model changes what the map draws. `capture` is held as plain state, which does not
+    /// watch the model's own changes, so the map was told about a new vertex only when something else (moving the map, a
+    /// new position) happened to update the screen.
+    @StateObject private var sketchWatch = CaptureSketchWatch()
     @State private var formModel: FormCaptureModel?
     /// The hands-free voice session: "point" drops a point at the GPS fix, and the values are spoken into its form.
     @StateObject private var handsFree = HandsFreeState(listens: !UITestSeam.isActive)
@@ -919,6 +923,7 @@ struct MapScreen: View {
                     captureError = nil
                     if let m = await support.makeMove(content.collectionId, layerId, details.globalId) {
                         moving = MoveSession(model: m, layerId: layerId, globalId: details.globalId)
+                        sketchWatch.follow(m)
                     } else {
                         captureError = String(localized: "details_missing")
                     }
@@ -1371,6 +1376,7 @@ struct MapScreen: View {
     }
 
     private var sketchJSON: String {
+        _ = sketchWatch.changes
         // A path or area being drawn over a form is the only thing on the map's sketch.
         if picker?.buffer != nil { return BufferAnswer.sketchJSON(bufferPlaced) }
         if let route = picker?.route {
@@ -1446,6 +1452,7 @@ struct MapScreen: View {
         MapOpenLog.note("capture: reading the accuracy rule (\(MapOpenLog.ms(since: started)) ms)")
         await m.setRequirement(collectionM: setup.requiredM, userM: support.userRequiredM())
         capture = m
+        sketchWatch.follow(m)
         handsFree.bind(m)
         MapOpenLog.note("capture: ready, Add button \(setup.templates.isEmpty ? "hidden (nothing can be added)" : "shown") after \(MapOpenLog.ms(since: started)) ms")
     }
@@ -1741,6 +1748,7 @@ struct MapLibreView: UIViewRepresentable {
         Self.placeOrnaments(on: view, atLeft: !leftHanded)
         let c = context.coordinator
         c.parent = self
+        c.countUpdate()
         if let probe = snapProbe {
             probe.view = view
             var ids = Set<String>()
@@ -1763,7 +1771,11 @@ struct MapLibreView: UIViewRepresentable {
         }
         if c.drawnSketch != sketchJSON, let style = view.style {
             c.drawnSketch = sketchJSON
+            c.sketchSetAt = Date()
+            c.shapeSets += 1
+            MapOpenLog.debugNote("sketch: updateUIView saw a new sketch (\(sketchJSON.count) chars), setting the source shape")
             CaptureSketchLayers.update(on: style, json: sketchJSON)
+            MapOpenLog.debugNote("sketch: source shape set")
         }
         if let command, command.id != c.handledCommandId {
             c.handledCommandId = command.id
@@ -1808,6 +1820,31 @@ struct MapLibreView: UIViewRepresentable {
         private var lastBearing = 0.0
         var reportedInset: CGFloat = 0
         var drawnSketch = CaptureSketch.empty
+        /// When the sketch source last got a new shape, so the next drawn frames can be logged (see `mapViewDidFinishRenderingFrame`).
+        var sketchSetAt: Date?
+        private var framesLogged = 0
+        // How often the screen updated the map and set the sketch's shape, a line a second at most and only when it is busy
+        // (a map that is told to update many times a second is a suspect for a vertex that draws late). Counts and times only.
+        var shapeSets = 0
+        private var updateCalls = 0
+        private var countSince = Date()
+
+        func countUpdate() {
+            updateCalls += 1
+            let now = Date()
+            guard now.timeIntervalSince(countSince) >= 1 else { return }
+            if updateCalls > 5 {
+                MapOpenLog.debugNote("sketch: in the last \(Int(now.timeIntervalSince(countSince) * 1000)) ms the screen updated the map \(updateCalls) times and set the sketch \(shapeSets) times")
+            }
+            updateCalls = 0; shapeSets = 0; countSince = now
+        }
+
+        func mapViewDidFinishRenderingFrame(_ mapView: MLNMapView, fullyRendered: Bool) {
+            guard let set = sketchSetAt else { return }
+            if Date().timeIntervalSince(set) > 4 { sketchSetAt = nil; framesLogged = 0; return }
+            framesLogged += 1
+            if framesLogged <= 6 { MapOpenLog.debugNote("sketch: a frame was drawn \(Int(Date().timeIntervalSince(set) * 1000)) ms after the shape was set (fully rendered: \(fullyRendered))") }
+        }
         var drawnTrace = TraceOverlay.empty
         /// The GeoJSON now on the map's sources, to see when the collection's features change.
         var drawnData: [String: String] = [:]
@@ -2431,5 +2468,34 @@ struct TapChoiceSheet: View {
                          picked: isPicked, rowId: "map.under_tap.\(i)",
                          onPick: { picked = isPicked ? nil : hit.id }, actions: actions)
             .task(id: hit.id) { await onNeed(hit) }
+    }
+}
+
+/// Counts the changes of the models the map's sketch depends on: capture (its vertices, phase and layers) and the move of a
+/// shape (its vertices and picked vertex). A view that holds such a model as plain state is not updated by them; one that
+/// holds this and reads `changes` is, once per change.
+final class CaptureSketchWatch: ObservableObject {
+    @Published private(set) var changes = 0
+    private var captureSubscription: AnyCancellable?
+    private var moveSubscription: AnyCancellable?
+
+    @MainActor
+    func follow(_ model: CaptureModel) {
+        captureSubscription = Publishers.Merge4(model.$vertices.map { _ in () }, model.$phase.map { _ in () },
+                                                model.$template.map { _ in () }, model.$templates.map { _ in () })
+            .sink { [weak self] _ in self?.bump("capture") }
+    }
+
+    @MainActor
+    func follow(_ model: MoveModel) {
+        moveSubscription = model.$edit.map { _ in () }.sink { [weak self] _ in self?.bump("move") }
+    }
+
+    private func bump(_ what: String) {
+        // `@Published` sends before the value is stored; the next turn of the run loop sees the new one.
+        DispatchQueue.main.async { [weak self] in
+            self?.changes &+= 1
+            MapOpenLog.debugNote("sketch: the \(what) model changed, the map is told")
+        }
     }
 }

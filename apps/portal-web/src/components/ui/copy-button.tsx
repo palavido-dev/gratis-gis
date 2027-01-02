@@ -63,11 +63,11 @@ export function CopyButton({
     document.body.removeChild(tmp);
   }
 
-  return (
+  const button = (
     <button
       type="button"
       onClick={onCopy}
-      aria-live="polite"
+      aria-live={iconOnly ? undefined : 'polite'}
       aria-label={iconOnly ? copyTitle : undefined}
       title={copyTitle}
       className={
@@ -89,5 +89,14 @@ export function CopyButton({
         </>
       )}
     </button>
+  );
+  if (!iconOnly) return button;
+  return (
+    <>
+      {button}
+      <span className="sr-only" role="status">
+        {copied ? copiedText : null}
+      </span>
+    </>
   );
 }

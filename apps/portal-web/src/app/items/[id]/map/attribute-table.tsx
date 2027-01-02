@@ -48,6 +48,8 @@ import {
 import { formatDateTime, useFormat } from '@/lib/i18n/format';
 import { useT } from '@/lib/i18n/locale-context';
 import { ExpressionBuilder } from '@/components/expression-builder';
+import { PickListFromValuesDialog } from './pick-list-from-values-dialog';
+import { PickListOutsideDialog } from './pick-list-outside-dialog';
 import { DEFAULT_LOCALE, type SupportedLocale } from '@/lib/i18n/locales';
 import {
   Dialog,
@@ -332,6 +334,11 @@ export function AttributeTable({
   // when the active layer is a v3 data_layer sublayer (serverMode);
   // we don't bother showing the menu for legacy geojson layers.
   const [calcFieldFor, setCalcFieldFor] = useState<string | null>(null);
+  // Right-click on a column header with more than one thing to offer opens
+  // this small menu at the pointer; "Convert to pick list" opens its dialog.
+  const [headerMenu, setHeaderMenu] = useState<{ field: string; x: number; y: number } | null>(null);
+  const [pickListFor, setPickListFor] = useState<string | null>(null);
+  const [outsideFor, setOutsideFor] = useState<string | null>(null);
 
   /**
    * "Records in map extent" toggle, default ON (#115 P13). When the
@@ -1179,6 +1186,35 @@ export function AttributeTable({
   }, [activeLayer, activeFields, editableFieldsByLayer, fieldsByLayer]);
 
   /**
+   * Text columns that can become a pick list: declared as text, no list or range yet, and the
+   * per-layer allowlist (if any) lets this person write them. The server decides who may change
+   * the layer's fields and says so in the dialog when the answer is no.
+   */
+  const pickListableFields = useMemo(() => {
+    const out = new Set<string>();
+    if (!activeLayer) return out;
+    const allow = editableFieldsByLayer?.[activeLayer.id];
+    for (const d of fieldsByLayer?.[activeLayer.id] ?? []) {
+      if (d.type !== 'string' || d.domain || d.name.startsWith('_')) continue;
+      if (allow && !allow.has(d.name)) continue;
+      if (activeFields.includes(d.name)) out.add(d.name);
+    }
+    return out;
+  }, [activeLayer, activeFields, editableFieldsByLayer, fieldsByLayer]);
+
+  /** Text columns whose pick list was built from their values: the owner can review values outside it. */
+  const reviewableFields = useMemo(() => {
+    const out = new Set<string>();
+    if (!activeLayer) return out;
+    for (const d of fieldsByLayer?.[activeLayer.id] ?? []) {
+      if (d.type === 'string' && d.domain?.type === 'coded-value' && d.domain.fromValues === true && activeFields.includes(d.name)) {
+        out.add(d.name);
+      }
+    }
+    return out;
+  }, [activeLayer, activeFields, fieldsByLayer]);
+
+  /**
    * Inline-edit predicate. A cell is editable iff:
    *   - the parent wired `onPatchFeature` (turns the feature on)
    *   - the active layer is in `editableLayerIds`
@@ -1737,23 +1773,29 @@ export function AttributeTable({
                     key={f}
                     onClick={() => onHeaderClick(f)}
                     onContextMenu={(e) => {
-                      // Right-click opens Calculate Field on this
-                      // column. Only for v3 data_layer sublayers
-                      // (serverMode); the legacy geojson client-cache
-                      // path cannot write back per-row.
+                      // Right-click on a column of a v3 data_layer sublayer
+                      // (serverMode; the legacy geojson client-cache path
+                      // cannot write back per-row). A column that can only
+                      // be calculated opens Calculate Field directly; one
+                      // that can also become a pick list gets a small menu.
                       //
                       // Gated on the LAYER's edit right, not the map's
                       // (map-builder editing): this writes rows in the data layer, so
                       // offering it to someone who merely owns the map
                       // is offering a 403.
                       if (!serverMode || !canEditActiveLayer) return;
-                      if (!calculableFields.includes(f)) return;
+                      const calc = calculableFields.includes(f);
+                      const pick = pickListableFields.has(f) || reviewableFields.has(f);
+                      if (!calc && !pick) return;
                       e.preventDefault();
-                      setCalcFieldFor(f);
+                      if (calc && !pick) setCalcFieldFor(f);
+                      else setHeaderMenu({ field: f, x: e.clientX, y: e.clientY });
                     }}
                     title={
-                      serverMode && canEditActiveLayer && calculableFields.includes(f)
-                        ? t('mapAttributeTable.sortAndCalculate')
+                      serverMode &&
+                      canEditActiveLayer &&
+                      (calculableFields.includes(f) || pickListableFields.has(f) || reviewableFields.has(f))
+                        ? t('mapAttributeTable.sortAndMenu')
                         : headerLabel(f) !== f
                           ? f
                           : undefined
@@ -2049,6 +2091,93 @@ export function AttributeTable({
         <AttachmentDrawer
           attachments={drawerAttachments}
           onClose={() => setAttachmentDrawer(null)}
+        />
+      ) : null}
+      {headerMenu ? (
+        <>
+          <div
+            className="fixed inset-0 z-50"
+            onClick={() => setHeaderMenu(null)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setHeaderMenu(null);
+            }}
+          />
+          <div
+            role="menu"
+            className="fixed z-50 min-w-48 rounded-md border border-border bg-surface-1 py-1 text-xs shadow-raised"
+            style={{ left: headerMenu.x, top: headerMenu.y }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setHeaderMenu(null);
+            }}
+          >
+            {calculableFields.includes(headerMenu.field) ? (
+              <button
+                type="button"
+                role="menuitem"
+                className="block w-full px-3 py-1.5 text-left text-ink-1 hover:bg-surface-2"
+                onClick={() => {
+                  setCalcFieldFor(headerMenu.field);
+                  setHeaderMenu(null);
+                }}
+              >
+                {t('mapAttributeTable.columnMenuCalculate')}
+              </button>
+            ) : null}
+            {reviewableFields.has(headerMenu.field) ? (
+              <button
+                type="button"
+                role="menuitem"
+                className="block w-full px-3 py-1.5 text-left text-ink-1 hover:bg-surface-2"
+                onClick={() => {
+                  setOutsideFor(headerMenu.field);
+                  setHeaderMenu(null);
+                }}
+              >
+                {t('mapAttributeTable.columnMenuOutside')}
+              </button>
+            ) : null}
+            {pickListableFields.has(headerMenu.field) ? (
+              <button
+                type="button"
+                role="menuitem"
+                className="block w-full px-3 py-1.5 text-left text-ink-1 hover:bg-surface-2"
+                onClick={() => {
+                  setPickListFor(headerMenu.field);
+                  setHeaderMenu(null);
+                }}
+              >
+                {t('mapAttributeTable.columnMenuPickList')}
+              </button>
+            ) : null}
+          </div>
+        </>
+      ) : null}
+      {outsideFor !== null && serverItemId && serverLayerKey ? (
+        <PickListOutsideDialog
+          itemId={serverItemId}
+          layerKey={serverLayerKey}
+          field={outsideFor}
+          fieldLabel={headerLabel(outsideFor)}
+          onClose={() => setOutsideFor(null)}
+          onDone={() => {
+            setOutsideFor(null);
+            window.location.reload();
+          }}
+        />
+      ) : null}
+      {pickListFor !== null && serverItemId && serverLayerKey ? (
+        <PickListFromValuesDialog
+          itemId={serverItemId}
+          layerKey={serverLayerKey}
+          field={pickListFor}
+          fieldLabel={headerLabel(pickListFor)}
+          onClose={() => setPickListFor(null)}
+          onDone={() => {
+            setPickListFor(null);
+            // The table reads the layer's schema once; reload so the list is in effect.
+            window.location.reload();
+          }}
         />
       ) : null}
       {calcFieldFor !== null && serverItemId && serverLayerKey ? (

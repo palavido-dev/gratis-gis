@@ -64,7 +64,12 @@ struct FormCaptureScreen: View {
 
     /// Back on a new record writes the draft first, and closes only when it is written.
     private func leaveTapped() {
-        Task { if await model.saveBeforeLeaving() { finish() } }
+        Task {
+            guard await model.saveBeforeLeaving() else { return }
+            // A new record that left a draft says so where the person lands; an empty form leaves nothing to mention.
+            if model.setup.editing == nil, !model.submitted, model.draftKept { app.showNotice(String(localized: "form_draft_saved")) }
+            finish()
+        }
     }
 
     private func finish() {
@@ -115,7 +120,7 @@ struct FormCaptureScreen: View {
                     submit: { await model.submit() },
                     // An edit says what it does ("Save changes"); a new record also offers a quiet "Save draft" under Submit.
                     submitLabel: model.setup.editing == nil ? nil : String(localized: "form_save_changes"),
-                    onSaveDraft: model.setup.editing == nil ? { await model.persist() } : nil,
+                    onSaveDraft: model.setup.editing == nil ? { leaveTapped() } : nil,
                     onClose: { leaveTapped() },
                     onDiscard: model.setup.editing == nil ? { Task { await model.discard(); finish() } } : nil,
                     // An edit is kept when the screen is left; Back asks, and a confirmed discard throws it away.

@@ -190,7 +190,7 @@ comment and not a failure.
 | GPS chip names the receiver after the accuracy and word | yes | yes | |
 | Related cards say "None yet." and mark unsent rows "Not sent", with translated Add and For words | yes | yes | |
 | Related records of a collection that is not downloaded, read from the portal | yes | yes | |
-| New-record form has a quiet Save draft; an edit is titled "Edit {name}" with a Save changes button | yes | yes | |
+| New-record form has a quiet Save draft; an edit is titled "Edit {name}" with a Save changes button | yes | yes | Save draft and Close both keep the draft, close the form and say "Draft saved" (a bar on iOS, a toast on Android); an empty form says nothing |
 | Averaging says what to do when every fix is worse than the limit | yes | yes | |
 | A failed send tries again by itself while the app is open, from 30 s, doubling | yes | yes | |
 | Queue manifest posted so the phone shows in Admin > Field queues | yes | yes | |

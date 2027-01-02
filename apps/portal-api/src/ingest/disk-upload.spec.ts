@@ -59,6 +59,46 @@ describe('upload admission, before any bytes are written', () => {
   });
 });
 
+describe('upload admission gives its place back however the body ends', () => {
+  afterEach(() => resetUploadAdmissionForTests());
+
+  const twoMoreFit = async () => {
+    await admitUpload(fakeReq('contributor', 1), { requirePublish: false, freeBytes: 10 * GiB });
+    await admitUpload(fakeReq('contributor', 1), { requirePublish: false, freeBytes: 10 * GiB });
+  };
+
+  it('frees the place of a small upload whose body ended while the free space was still being measured', async () => {
+    // The real disk is measured here, which takes a turn of the event loop. A 1 KB upload is read to its end in that time.
+    const small = fakeReq('contributor', 1600);
+    const admitted = admitUpload(small, { requirePublish: false, dir: tmpdir() });
+    (small as unknown as EventEmitter).emit('end');
+    (small as unknown as EventEmitter).emit('close');
+    await admitted;
+    await twoMoreFit();
+  });
+
+  it('frees the place of a request that had already ended when it was admitted', async () => {
+    const ended = fakeReq('contributor', 1600) as unknown as Record<string, unknown>;
+    ended.readableEnded = true;
+    await admitUpload(ended as never, { requirePublish: false, freeBytes: 10 * GiB });
+    await twoMoreFit();
+  });
+
+  it('frees the place of an upload the disk could not hold', async () => {
+    await expect(
+      admitUpload(fakeReq('contributor', 10 * GiB), { requirePublish: false, freeBytes: 5 * GiB }),
+    ).rejects.toBeInstanceOf(IngestDiskException);
+    await twoMoreFit();
+  });
+
+  it('frees the place when the connection closes without the body ending', async () => {
+    const dropped = fakeReq('contributor', 1600);
+    await admitUpload(dropped, { requirePublish: false, freeBytes: 10 * GiB });
+    (dropped as unknown as EventEmitter).emit('close');
+    await twoMoreFit();
+  });
+});
+
 describe('sweepStaleIngestTempDirs', () => {
   it('removes old upload dirs and keeps fresh ones and other dirs', async () => {
     const root = await mkdtemp(join(tmpdir(), 'gg-sweep-spec-'));

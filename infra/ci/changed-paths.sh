@@ -36,7 +36,8 @@ classify() {
   # The field engine bundle is built from the workspace packages the
   # Android jobs consume (network-trace tracing included), so a lockfile
   # or shared-package change counts.
-  match android '^(clients/android/|packages/(field-engine|form-schema|network-trace|shared-types)/|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|package\.json$|tsconfig\.base\.json$|turbo\.json$|patches/)'
+  # tools/voice-cases/ holds the spoken cases the Android voice test reads too.
+  match android '^(clients/android/|tools/voice-cases/|packages/(field-engine|form-schema|network-trace|shared-types)/|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|package\.json$|tsconfig\.base\.json$|turbo\.json$|patches/)'
   # The NAS boot job pulls published edge images and boots the pasted
   # compose file, so only the compose and install files matter.
   match nas '^(infra/|deploy/|docker-compose)'
@@ -47,7 +48,7 @@ classify() {
   # Markdown, e2e tests, the Android client and the Python client's
   # tests stay out. The rest of clients/python is copied into the
   # script-runner image, so it counts.
-  if [ "$all" = true ] || grep -qvE '^(docs/|e2e/|clients/android/|clients/python/tests/|.*\.md$)' <<<"$files"; then
+  if [ "$all" = true ] || grep -qvE '^(docs/|e2e/|clients/android/|clients/python/tests/|tools/voice-cases/|.*\.md$)' <<<"$files"; then
     echo "images=true"
   else
     echo "images=false"
@@ -62,6 +63,8 @@ self_test() {
   }
   check "android only" "android=true nas=false pointcloud=false python=false images=false" \
     <<<"clients/android/app/build.gradle.kts"
+  check "shared voice cases" "android=true nas=false pointcloud=false python=false images=false" \
+    <<<"tools/voice-cases/voice-cases.json"
   check "docs only" "android=false nas=false pointcloud=false python=false images=false" \
     <<<"docs/foo.md"
   check "api code" "android=false nas=false pointcloud=false python=false images=true" \

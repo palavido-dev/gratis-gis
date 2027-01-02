@@ -74,6 +74,7 @@ struct RootView: View {
                     // Another person signing in over open screens starts them afresh: none of the first person's state carries on.
                     .id(model.signedInSubject)
                     .overlay(alignment: .bottom) { UndoCaptureBar() }
+                    .overlay(alignment: .bottom) { NoticeBar() }
             }
         }
         .alert(model.lateNotice ?? "", isPresented: Binding(get: { model.lateNotice != nil }, set: { if !$0 { model.lateNotice = nil } })) {

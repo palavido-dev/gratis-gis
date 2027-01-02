@@ -70,9 +70,15 @@ describe('JwtStrategy.validate', () => {
   });
 
   it('passes a complete payload on, saying it came through no provider', async () => {
-    await expect(strategy.validate(req, good)).resolves.toEqual({ id: 'u-1', orgId: 'o-1', signedInVia: null, signedInAt: null });
+    await expect(strategy.validate(req, good)).resolves.toEqual({ id: 'u-1', orgId: 'o-1', signedInVia: null, signedInAt: null, signedInClient: 'portal-web' });
     expect(upsert).toHaveBeenCalledWith(good);
     expect(enforce).toHaveBeenCalledWith({ id: 'u-1', orgId: 'o-1' }, null, req);
+  });
+
+  it('marks a replay of an offline record only when the header says so', async () => {
+    await expect(strategy.validate({ ...req, headers: { 'x-gratis-offline-replay': '1' } } as never, good)).resolves.toMatchObject({ offlineReplay: true });
+    await expect(strategy.validate({ ...req, headers: { 'x-gratis-offline-replay': '0' } } as never, good)).resolves.not.toHaveProperty('offlineReplay');
+    await expect(strategy.validate(req, good)).resolves.not.toHaveProperty('offlineReplay');
   });
 
   it('carries the time of the real sign-in, never the issue time of a refreshed token', async () => {

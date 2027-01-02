@@ -32,6 +32,17 @@ struct CaptureOverlay: View {
         return snapProbe.hit(at: center, drawing: drawingShape)
     }
 
+    /// Debug builds only: where the pin was and where the vertex was committed, and what it snapped to, so a vertex put on top of
+    /// an earlier one is visible in the log. (Coordinates, so this never ships.)
+    private func auditPlacement() {
+        #if DEBUG
+        guard let center else { return }
+        let hit = snapNow
+        let committed = commitCenter
+        MapOpenLog.debugNote("sketch: Add vertex with the pin at \(String(format: "%.9f,%.9f", center.lat, center.lon)), committed at \(committed.map { String(format: "%.9f,%.9f", $0.lat, $0.lon) } ?? "nothing"), snapped to \(hit.map { "\($0.kind)" } ?? "nothing"), \(model.vertices.count) vertices so far")
+        #endif
+    }
+
     /// The middle of the map as a commit takes it: rounded, and moved onto what the pin snaps to when snapping is on.
     private var commitCenter: LatLon? {
         guard let snapProbe else { return center.map(Snapping.round) }
@@ -239,7 +250,10 @@ struct CaptureOverlay: View {
                         Text(LocalizedStringKey(t.kind == .point ? "capture_my_location" : "capture_vertex_gps")).frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
-                    Button { model.placeAtCrosshair(commitCenter) } label: {
+                    Button {
+                        auditPlacement()
+                        model.placeAtCrosshair(commitCenter)
+                    } label: {
                         Text(LocalizedStringKey(t.kind == .point ? "capture_crosshair" : "capture_vertex_here")).frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)

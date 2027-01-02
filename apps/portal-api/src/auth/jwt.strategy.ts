@@ -98,7 +98,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     (req as { providerChecked?: boolean }).providerChecked = true;
     // Past every check above, the provider check included: the portal accepted this sign-in through the method.
     void this.providerSignIns?.noteAccepted(user.orgId, via, at);
-    return { ...user, signedInVia: via, signedInAt: at };
+    return { ...user, signedInVia: via, signedInAt: at, signedInClient: typeof payload.azp === 'string' ? payload.azp : null, ...(req.headers?.['x-gratis-offline-replay'] === '1' ? { offlineReplay: true } : {}) };
   }
 }
 

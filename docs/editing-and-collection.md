@@ -1,5 +1,7 @@
 # Editing and Data Collection
 
+> **Note:** The native iPhone and Android apps are now the main field apps. This is the earlier design, written when the browser field app (PWA) was the planned 1.0 field surface.
+
 This document captures the design for how users edit existing data and
 capture new data through the GratisGIS portal. The shape is set
 deliberately to avoid the "editing is everywhere and nowhere" sprawl

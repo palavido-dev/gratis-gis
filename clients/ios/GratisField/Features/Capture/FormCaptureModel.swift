@@ -67,6 +67,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     /// Leaving was asked for and the draft could not be written: the screen stays and asks what to do.
     @Published private(set) var leaveFailed = false
     private var leaveInFlight = false
+    /// The last write left a draft on the phone (false when the form was empty and the draft was removed).
+    private(set) var draftKept = false
     /// The draft write is taking a while: say so, without closing.
     @Published private(set) var stillSaving = false
     /// Told when a new record has been queued, so the app can offer Undo for a few seconds.
@@ -779,7 +781,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         // A feature placed on the map is worth keeping even with no answers yet: it carries the place, which is
         // the work. Only a draft with neither is not.
         if snap.response.isEmpty && setup.geometry == nil && shapeDrafts.isEmpty {
-            do { try await db.deleteDraft(id: setup.featureId); return true } catch { message = error.localizedDescription; return false }
+            do { try await db.deleteDraft(id: setup.featureId); draftKept = false; return true } catch { message = error.localizedDescription; return false }
         }
         let row = DraftRecord(
             id: setup.featureId, collectionId: setup.collection.id, formId: setup.layer.boundFormItemId ?? setup.layer.layerKey,
@@ -787,7 +789,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             responseJson: JSONValue.object(withParent(SchemaDrift.stamp(snap.response, hash: capturedHash), entryIds: snap.entryIds, lineage: snap.entryLineage)).jsonString,
             updatedAt: Self.now(), ownerUserId: account.userId, portal: account.portal,
             geometryJson: setup.geometry?.jsonString, gpsFixJson: setup.fix?.engineJSON.jsonString)
-        do { try await db.saveDraft(row); return true } catch { message = error.localizedDescription; return false }
+        do { try await db.saveDraft(row); draftKept = true; return true } catch { message = error.localizedDescription; return false }
     }
 
     /// Back, Close and the like on a new record: write the draft first, and close only when it is written.

@@ -215,6 +215,20 @@ export class StorageQuotaService {
   }
 
   /**
+   * What the signed-in person's organization may still store, and the largest single upload it takes, for a client that must know before it
+   * starts a big copy. Null means no limit. Storage left is the limit minus what is used and held, never below zero.
+   */
+  async limits(orgId: string): Promise<{ quotaFreeBytes: number | null; maxUploadBytes: number | null }> {
+    const snap = await this.snapshot(orgId);
+    const ent = isMultiTenant() ? await this.entitlements.get(orgId) : null;
+    return {
+      quotaFreeBytes:
+        snap.limitBytes === null ? null : Math.max(0, snap.limitBytes - snap.usedBytes - snap.heldBytes),
+      maxUploadBytes: ent?.maxUploadBytes ?? null,
+    };
+  }
+
+  /**
    * Compare the org's usage with the 80, 95 and 100 percent marks and
    * write one `org_usage_event` row for each mark newly crossed. A
    * mark is armed again once usage drops 5 points below it. Never

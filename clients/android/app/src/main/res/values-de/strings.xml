@@ -547,6 +547,7 @@
     <string name="draft_save_stay">Bleiben</string>
     <string name="draft_save_leave">Ohne Speichern verlassen</string>
     <string name="draft_still_saving">Speichern dauert noch…</string>
+    <string name="draft_saved_note">Entwurf gespeichert</string>
     <string name="draft_needs_download_title">Laden Sie diese Sammlung herunter, um fortzufahren</string>
     <string name="draft_needs_download_body">Dieser Entwurf bleibt mit seinen Antworten erhalten, aber die Sammlung ist nicht mehr auf diesem Telefon. Laden Sie sie erneut herunter, um den Entwurf fortzusetzen.</string>
     <string name="draft_needs_download_offline">Dieser Entwurf bleibt mit seinen Antworten erhalten, aber die Sammlung ist nicht mehr auf diesem Telefon. Verbinden Sie sich mit dem Internet und laden Sie sie erneut herunter, um fortzufahren.</string>
