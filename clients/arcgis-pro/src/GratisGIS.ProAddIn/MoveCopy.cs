@@ -21,7 +21,7 @@ internal static class MoveSwitch
 /// <summary>
 /// Copies one checked layer to a new private GratisGIS layer. Every rule that can refuse is in the tested library (<see cref="MoveFlow"/>,
 /// <see cref="MoveStart"/>, <see cref="CopyScreen"/>, <see cref="MoveSizes"/>); this class only reads Pro and the portal and shows windows.
-/// It only reads the source. It never switches a map layer, and it leaves layers with attachments alone until the photo step is wired.
+/// It only reads the source. It never switches a map layer.
 /// </summary>
 internal static class MoveCopy
 {
@@ -83,24 +83,26 @@ internal static class MoveCopy
         var screen = ScreenFor(row);
         if (CopyScreen.Buttons(screen, MoveSwitch.Gate) is { CanStart: false } off) { GgUi.Tell("Not ready to copy", off.WhyNotStart ?? "The copy cannot start."); return; }
 
-        // Attachments come across in the photo step, which is not wired yet: a layer that has any (or whose attachment table cannot be read) stays where it is.
-        var hasAttachments = await QueuedTask.Run(() =>
+        // A layer whose attachment table cannot be read stays where it is: the copy would not know what it leaves behind.
+        var (attachFacts, attachRead) = await QueuedTask.Run(() =>
         {
             using var fc = row.Layer.GetFeatureClass();
             var (facts, read, _) = MoveCheckReader.ReadAttachments(fc);
-            return !read || facts is { Count: > 0 };
+            return (facts, read);
         });
-        if (hasAttachments) { GgUi.Tell("This layer has attachments", "Photos are not copied yet, so this layer stays where it is.", "The copy would leave its attachments behind. It is switched on once the photo step has passed its tests."); return; }
+        if (!attachRead) { GgUi.Tell("The attachments could not be read", "This layer stays where it is.", "The copy would not know which files it leaves behind."); return; }
+        var hasAttachments = attachFacts is { Count: > 0 };
 
-        lock (Running) { if (!Running.Add(row.Layer.URI)) { GgUi.Tell("This layer is already being copied", "Wait for that copy to finish."); return; } }
         if (!GgUi.Ask($"Copy {row.LayerName} to GratisGIS?", "This makes a new private layer in GratisGIS. Your SDE data is only read, never changed.",
                 "The layer is exported to a temporary file geodatabase in WGS84, checked against the source, sent to the portal and copied in one step. If the free space, the portal's storage or the upload limit cannot be read, nothing starts.",
-                "Copy", "Not now")) { lock (Running) Running.Remove(row.Layer.URI); return; }
+                "Copy", "Not now")) return;
 
         var dialog = new ArcGIS.Desktop.Framework.Threading.Tasks.ProgressDialog($"Copying {row.LayerName}", "Copy stopped. Your SDE data was not changed.", 100, true);
         var source = new ArcGIS.Desktop.Framework.Threading.Tasks.CancelableProgressorSource(dialog);
         dialog.Show();
         var progress = new Progress<(double Fraction, string Message)>(p => { source.Progressor.Value = (uint)Math.Clamp(p.Fraction * 100, 0, 100); source.Progressor.Message = p.Message; });
+        // Marked running only once nothing between here and the try can throw, so the mark is always taken off in the finally.
+        lock (Running) { if (!Running.Add(row.Layer.URI)) { dialog.Hide(); GgUi.Tell("This layer is already being copied", "Wait for that copy to finish."); return; } }
         string? key = null;
         try
         {
@@ -115,6 +117,9 @@ internal static class MoveCopy
             key = CopyRunner.NormalizePortal(client.PortalUrl) + "|" + me.Id + "|" + identity;
             MoveTargetLayer? existing = LoadTargets().TryGetValue(key, out var r0) ? new MoveTargetLayer(r0.ItemId, r0.LayerId, r0.Title) : null;
             var estimate = await ProSourceExporter.EstimateBytesAsync(row.Layer);
+            var attach = new ProAttachmentSource(row.Layer);
+            long? attachBytes = hasAttachments ? await attach.TotalBytesAsync(ct) : 0;
+            var photoNotes = new List<string>();
 
             var result = await MoveFlow.RunAsync(MoveSwitch.Gate, screen,
                 c => ProSourceExporter.RunSchemaAsync(row.Layer, c),
@@ -122,15 +127,26 @@ internal static class MoveCopy
                 c => ProSourceExporter.RunAsync(row.Layer, progress, c),
                 (target, export, c) => MoveStart.StartAsync(MoveSwitch.Gate, runner, screen,
                     new CopyRunRequest(target.ItemId, target.LayerId, export.ZipPath, export.ClassName, "GlobalID", export.Rows, export.SourcePoint),
-                    cc => ReadSizesAsync(client, new FileInfo(export.ZipPath).Length, export.ZipPath, cc), progress, null, c),
+                    cc => ReadSizesAsync(client, new FileInfo(export.ZipPath).Length, attachBytes, export.ZipPath, cc), progress,
+                    // The files go across after the rows are in and before the copy is recorded as done. Started again, they continue from what the portal holds.
+                    hasAttachments ? async (runId, jobId, cc) =>
+                    {
+                        var pr = await new PhotoMover(new AttachmentApi(client, new HttpPartPutter(Http)), new MoveApi(client))
+                            .RunAsync(new PhotoRequest(target.ItemId, target.LayerId, runId, jobId), attach, progress, cc);
+                        photoNotes.AddRange(pr.Notes);
+                        if (pr.PersonalOrphansLeft.Count > 0) photoNotes.Add($"{pr.PersonalOrphansLeft.Count} files that people added in GratisGIS to features no longer in the source were left in place.");
+                    } : null,
+                    c,
+                    // A file over the portal's attachment limit is found before anything is copied, never after the rows were replaced.
+                    hasAttachments ? cc => PhotoMover.PreflightAsync(attach, AttachmentLimit.For(GratisModule.Current.Session.Info), cc) : null),
                 existing, ct,
                 // The same sizes against the estimate, before anything is exported or made: a layer that cannot fit is turned away at once.
-                EarlySizes(client, estimate));
+                EarlySizes(client, estimate, attachBytes));
 
             dialog.Hide();
             var notes = result.TargetNotes.Count == 0 ? null : string.Join("\n", result.TargetNotes);
             GgUi.Tell($"{row.LayerName} was copied", $"{result.Rows:N0} features are in a new private GratisGIS layer. Your SDE data was not changed and this map still uses it.",
-                (result.Copy.Warning is { Length: > 0 } w ? w + "\n" : "") + (notes ?? ""));
+                (result.Copy.Warning is { Length: > 0 } w ? w + "\n" : "") + (notes ?? "") + (photoNotes.Count > 0 ? "\n" + string.Join("\n", photoNotes) : ""));
         }
         catch (Exception ex)
         {
@@ -145,9 +161,9 @@ internal static class MoveCopy
     }
 
     /// <summary>The sizes checked against the estimate, before anything is exported. A stop here says the export's size is an estimate; the real size is checked again at the copy.</summary>
-    private static Func<CancellationToken, Task> EarlySizes(PortalClient client, long? estimate) => async ct =>
+    private static Func<CancellationToken, Task> EarlySizes(PortalClient client, long? estimate, long? attachBytes) => async ct =>
     {
-        try { await MoveStart.SizeGate(c => ReadSizesAsync(client, estimate, Path.GetTempPath(), c))(ct).ConfigureAwait(false); }
+        try { await MoveStart.SizeGate(c => ReadSizesAsync(client, estimate, attachBytes, Path.GetTempPath(), c))(ct).ConfigureAwait(false); }
         catch (MoveSizesException e)
         {
             throw new MoveSizesException(e.Stops.Select(x => new SizeFinding(x.Code, x.Stops, x.Message + " (The size of the export is an estimate at this point; it is checked again with the real size.)")).ToList());
@@ -155,7 +171,7 @@ internal static class MoveCopy
     };
 
     /// <summary>Every size read now, each one null when it could not be read (which stops the copy). The export's own size is the file just made.</summary>
-    private static async Task<SizeFacts> ReadSizesAsync(PortalClient client, long? exportBytes, string pathOnDrive, CancellationToken ct)
+    private static async Task<SizeFacts> ReadSizesAsync(PortalClient client, long? exportBytes, long? attachmentBytes, string pathOnDrive, CancellationToken ct)
     {
         long? free = null, limit = null;
         var quota = QuotaFacts.Unread;
@@ -180,7 +196,6 @@ internal static class MoveCopy
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception) { }
-        // No attachments can be in this copy (a layer with any is turned away above), so their size is known to be zero.
-        return new SizeFacts(exportBytes, 0, limit, free, quota);
+        return new SizeFacts(exportBytes, attachmentBytes, limit, free, quota);
     }
 }
