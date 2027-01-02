@@ -40,7 +40,12 @@ val releaseSmoke = providers.gradleProperty("releaseSmoke").isPresent
 
 android {
   namespace = "org.gratisgis.field"
-  compileSdk = 36
+  // API 37.2: required by AndroidX, QuickJS, and OkHttp AAR metadata. targetSdk stays 36.
+  compileSdk {
+    version = release(37) {
+      minorApiLevel = 2
+    }
+  }
   defaultConfig {
     applicationId = "org.gratisgis.field"
     minSdk = 28

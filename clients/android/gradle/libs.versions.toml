@@ -1,5 +1,6 @@
 [versions]
-androidGradlePlugin = "9.0.1"
+# 9.4 is the first line that supports compileSdk 37.2. 9.0.1 stops at 36.1.
+androidGradlePlugin = "9.4.1"
 androidxCore = "1.18.0"
 androidxLifecycle = "2.10.0"
 androidxActivity = "1.13.0"
