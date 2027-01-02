@@ -74,11 +74,39 @@ public static class DataLayerEnvelope
     public static Dictionary<string, object?> Build(IEnumerable<Dictionary<string, object?>> layers) => new() { ["version"] = 3, ["layers"] = layers.ToList() };
 }
 
+/// <summary>
+/// The portal lets one person have one import running at a time (and two across the whole server), and answers HTTP 429 when a
+/// second is asked for. Asking again a little later is the right answer: it is never a reason to stop a publish that is still whole.
+/// Only 429 is retried. A timeout is not, because the first request may still be running.
+/// </summary>
+public static class BusyRetry
+{
+    public static readonly TimeSpan[] DefaultWaits = new[] { 3, 5, 10, 15, 20, 30, 30 }.Select(s => TimeSpan.FromSeconds(s)).ToArray();
+
+    public static async Task<T> RunAsync<T>(Func<Task<T>> call, Action<string>? waiting, IReadOnlyList<TimeSpan>? waits, Func<TimeSpan, CancellationToken, Task>? delay, CancellationToken ct)
+    {
+        waits ??= DefaultWaits;
+        delay ??= (t, c) => Task.Delay(t, c);
+        for (var i = 0; ; i++)
+        {
+            try { return await call().ConfigureAwait(false); }
+            catch (PortalException e) when (e.StatusCode == 429 && !e.TimedOut)
+            {
+                if (i >= waits.Count)
+                    throw new PortalException("The portal is still busy with another import after waiting " + (int)waits.Sum(w => w.TotalSeconds) + " seconds. Try again in a few minutes.", 429, e) { Code = e.Code };
+                waiting?.Invoke(i == 0 ? "Waiting for another import on the portal to finish" : "Still waiting for another import on the portal to finish");
+                await delay(waits[i], ct).ConfigureAwait(false);
+            }
+        }
+    }
+}
+
 public static class PublishApi
 {
-    public static async Task<StageResult> StageAsync(PortalClient c, string fileName, Func<Stream> openFile, CancellationToken ct = default)
+    /// <param name="waiting">Told what the add-in is waiting for when the portal says another import is running. The portal lets one person run one at a time.</param>
+    public static async Task<StageResult> StageAsync(PortalClient c, string fileName, Func<Stream> openFile, CancellationToken ct = default, Action<string>? waiting = null)
     {
-        var r = await c.UploadAsync("/ingest/stage", "file", fileName, openFile, ct).ConfigureAwait(false);
+        var r = await BusyRetry.RunAsync(() => c.UploadAsync("/ingest/stage", "file", fileName, openFile, ct), waiting, null, null, ct).ConfigureAwait(false);
         return ParseStage(r);
     }
 
@@ -155,7 +183,7 @@ public sealed class PublishPipeline
         TimeSpan? pollEvery = null, CancellationToken ct = default, Action<string>? itemCreated = null)
     {
         progress?.Report((5, "Uploading the layer"));
-        var staged = await PublishApi.StageAsync(_c, Path.GetFileName(filePath), () => File.OpenRead(filePath), ct).ConfigureAwait(false);
+        var staged = await PublishApi.StageAsync(_c, Path.GetFileName(filePath), () => File.OpenRead(filePath), ct, m => progress?.Report((5, m))).ConfigureAwait(false);
         if (staged.Layers.Count == 0) throw new NoLayersProbedException();
         progress?.Report((40, "Creating the portal item"));
 
